@@ -88,7 +88,7 @@ Start:
 | --- | --- | --- |
 | `fbx-exchange` | Rust engine, REST API, records, the web page, and the AWS deploy (CloudFront in front of one EC2 instance, RDS, two S3 buckets in two regions) | one deployable stack, so spec 1 needs no cross-repo contract |
 | `fbx-ccxt` | the Python ccxt package and the sample bot | makers install it on their own machines with `pip` |
-| `fbx-workbench` | plans, schedules, the tester kit, its cards and its harnesses | scaffolding, not product (Rahul, 2026-11-04: "keep the repo clean and focused"); never deployed to production |
+| `fbx-workbench` | plans, schedules, the tester kit, its cards and its harnesses (except K6, ccxt's own tests, which is `fbx-ccxt` CI) | scaffolding, not product (Rahul, 2026-11-04: "keep the repo clean and focused"); never deployed to production |
 
 More product repos come only when there is a second deployable thing. The AWS resources are one short
 Terraform file in `fbx-exchange`, written fresh; nothing is ported from the old Terraform or
