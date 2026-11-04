@@ -1,6 +1,8 @@
 # The tester kit for spec 1
 
-Status: approved by Rahul 2026-11-04, after Codex reviews 55 to 60.
+Status: approved by Rahul 2026-11-04, after Codex reviews 55 to 60. The seat list, K3's "not in the
+kit" list and the K1 columns were revised with the task cards (milestone 1b), for Rahul to approve
+with them.
 On 2026-11-04 the kit moved out of the product repos into this one (Rahul: "keep the
 repo clean and focused"). All harnesses live here except K6, which is product CI and lives in
 `fbx-ccxt`. Where each harness lives, and K7 leaving spec 1's size count, were decided in that
@@ -51,16 +53,21 @@ before the order of specs 2 to 5 is set (2026-11-04).
 
 ## The seats
 
-Rahul tests in four seats. Each has its own certification account, email address, second
-factor and task cards. A **task card** gives a goal and how he knows he reached it, not the
+Rahul tests in four seats, each with its own task cards. Each trading seat (both retail
+seats and the maker) has its own certification account, email address and second factor,
+and claims test funds from the faucet first; the crowd runs at `normal` throughout its
+session. The auditor seat has no trading account: it has the read-only role of K7. A **task card** gives a goal and how he knows he reached it, not the
 steps. He works a seat **clean**: a new browser profile or virtualenv, and only the public
 docs (the page's help and the `fbx-ccxt` README). He does not read the spec, the code or this
-kit while in a seat. Each seat claims test funds from the faucet first.
+kit while in a seat.
 
 Cards are of two kinds, and the notes keep them apart. **Clean tasks** (no mark) test whether
 a stranger could do it from the docs. **Guided experiments** (marked *guided*) follow a
 switchboard scenario's printed steps; they test the market's behaviour, not the docs, so they
-give no evidence on where a stranger gets stuck.
+give no evidence on where a stranger gets stuck. In each seat he works every clean card
+before any guided one, so a scenario's printed steps cannot teach him a clean card's answer.
+Each card has a time box, and a seat's boxes add up to at most three hours. Every mandatory
+scenario (Done when 4) has a guided card.
 
 1. **Retail A, first time.** The web page only.
     - A1. Sign up with a second factor and claim test funds.
@@ -71,26 +78,31 @@ give no evidence on where a stranger gets stuck.
       find which batch it joined.
     - A4. Find your full order history and the public trade report for one of your fills.
     - A5. Sign out of every session from one place.
+    - A6. *Guided:* the carry-over scenario. See that an order resting from an earlier batch
+      fills before a newer order at the same price (rules 7 and 8).
 2. **Retail B, trying to break it.** The web page and the raw API with `curl`.
     - B1. Each of these must be refused with its published error: a 201st open order; a 21st
       request in one second; an order above 1,000 BTC; a buy priced more than 10% above the
       reference; a sell priced more than 10% below it; an order your balance cannot cover;
       and an order that crosses your own resting order (the later one is refused, rule 6).
-    - B2. Repeat a client order id: one order is placed. Cancel an order after its seal: the
-      cancel is queued and applies before the next seal (rule 4). *Guided:* modify an order
-      after its seal, in a batch where it then fills in part: the queued modify is refused
-      with "order changed by fill" (rule 4).
+    - B2. Repeat a client order id: one order is placed (rule 2).
     - B3. Try to see another account's open orders, or anything about the open batch.
     - B4. *Guided:* during the records-outage scenario, find what the page and the API tell
       you.
+    - B5. *Guided:* the seal-edge scenario. Orders and cancels sent in the second before and
+      after a seal: see which batch each joined, and that a cancel taken before the seal
+      kept its order out of that batch (rule 4).
+    - B6. *Guided:* the cliff scenario. Try to move a batch's price with one resting lot
+      (rule 9 step 2).
 3. **Market maker.** `pip install fbx-ccxt` in a new virtualenv, then his own code.
     - M1. Run the sample bot of under 50 lines.
     - M2. Run ccxt code he wrote himself, changing only the exchange id and keys.
-    - M3. *Guided:* quote both sides for an hour with the crowd's sniper on, then read the
-      scorecard (K5).
-    - M4. Use the kill switch (`cancelAllOrders`) in the middle of a batch. Kill the bot,
+    - M3. Use the kill switch (`cancelAllOrders`) in the middle of a batch. Kill the bot,
       restart it, and rebuild its open orders and fills from the API using reply watermarks
       (rule 15).
+    - M4. *Guided:* run the snipe scenario, then quote both sides for 45 minutes with the
+      crowd's sniper on, and read the scorecard (K5) once 30 more batches have passed, so
+      every markout horizon has data.
     - M5. *Guided:* run the tie scenario for three batches. From the seat, see your own
       rotation number and that you win the tied lot in some batches and not others. The
       scenario's check shows both accounts' numbers (rule 11 shows each account only its
@@ -104,7 +116,15 @@ give no evidence on where a stranger gets stuck.
     - R4. *Guided:* after the records-outage and backup-block runs, find the incident
       records and the late trade reports, and check each is classified as rule 13 requires.
 
-The cards live in `tester/cards/`, one file per seat. Rahul approves them at milestone 1b.
+The cards live in `tester/cards/`, one file per seat, with the notes template in
+`tester/notes-template.md`. A card whose result needs an answer the seat must find for
+itself, such as B1's list of limits, is scored from an answer key in `tester/answers/`,
+which Rahul opens only after the seat's last clean card. Rahul approves them at milestone 1b.
+`python3 check/cards.py` checks their form, not their wording: it fails if the card files and
+this list differ in any card id or kind, if a card lacks a goal, a "done when" list or a time
+box, if a clean card contains a scenario command, if a seat's time boxes add up to more than
+three hours, if a mandatory scenario has no guided card, or if the template lacks a K1
+column.
 
 ## The harnesses
 
@@ -118,8 +138,9 @@ The cards live in `tester/cards/`, one file per seat. Rahul approves them at mil
   made if any, each batch the seat took part in and its outcome, and each switchboard run in
   the window. Requests refused before reaching the writer, such as in a records outage, come
   from the access log alone and are marked so. Next to each card it leaves columns for
-  Rahul: done or not, minutes, where he got stuck, **insider knowledge used**, objections,
-  and what he would need before trading real money.
+  Rahul: done or not, minutes, ease from 1 to 7, where stuck, **insider knowledge used**,
+  objections, and needed before real money. Ease is the Single Ease Question, a standard
+  one-question rating asked after each usability task.
 - **Limit:** it shows what the server logged, not what the seat sent. A request lost before
   the server never appears; gaps in the access log's own sequence are flagged.
 - **Built on:** the access log and the journal export (spec 1 Records 1 and 9).
@@ -176,7 +197,8 @@ The cards live in `tester/cards/`, one file per seat. Rahul approves them at mil
       account with the lower rotation number (then lower account id), whose number becomes
       that batch. With equal starting numbers the winner alternates.
     - **seal edge:** orders and cancels from the seat in the second before and after a seal:
-      each lands in the batch its acceptance record names.
+      each lands in the batch its acceptance record names, and an order cancelled before
+      the seal is not in that seal's sealed state.
 - **Fault scenarios.** Real faults in the certification AWS account. Each runs as an AWS
   Fault Injection Service (FIS) experiment, so FIS's time limit and its CloudWatch stop
   condition apply. Faults that need a command on the host use FIS's own
@@ -226,6 +248,13 @@ The cards live in `tester/cards/`, one file per seat. Rahul approves them at mil
   restore drill (Records 6) restores from the backup alone. Doing it in certification would
   end the sessions' continuity; it can be an operator drill later. A collar hold also cannot
   be made on cue without faking the reference, so it stays in the tests (Done when 3).
+  Nor are queued changes to a sealed order (rule 4). An order is sealed only from the seal
+  to its outcome record, normally a few milliseconds, with no minimum, so no request from
+  outside, by hand or by script, can be timed into that window reliably, and the same build
+  in certification has no switch to widen it. Spec 1's Rust tests cover queued cancels and
+  modifies, including "order changed by fill", with time as an input (Done when 1 to 3).
+  The original card B2 asked for both by hand; it was dropped from the cards for this
+  reason.
 - **Lives in:** this repo: `fbx-cert/`, and the FIS templates and SSM documents in
   `terraform/`, which reads the certification stack's outputs for the allowlist.
 - **Verify:** each built scenario runs once in certification before the sessions and its
@@ -436,8 +465,8 @@ re-estimated after milestone 1.
 
 **If a milestone slips by more than 3 days,** Rahul and Claude cut scope and change the
 cards and this Done list in the same commit. Cut first: the optional fault scenarios, then
-K1 (Rahul writes notes by hand), then K5 (and card M3 with it). The seats, the crowd, K4,
-K6, K7 and the mandatory scenarios are not cut.
+K1 (Rahul writes notes by hand), then K5 (card M4 then ends at the snipe scenario's check).
+The seats, the crowd, K4, K6, K7 and the mandatory scenarios are not cut.
 
 ## Decisions
 
