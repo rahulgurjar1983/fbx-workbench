@@ -4,4 +4,13 @@ Scaffolding around the fbx product repos (`fbx-exchange`, `fbx-ccxt`): plans, sc
 tester kit, its task cards and its harnesses. Nothing here ships or runs in production.
 
 - `plans/` holds the proposal and spec 1's delivery plan (milestones, acceptance, cut order).
+- `plans/rust-guidelines-audit.md` is the audit of the old repo against the Microsoft Rust
+  guidelines, with its data in `plans/audit/`.
 - `tester/` holds the tester kit (`kit.md`).
+
+## Verify
+
+Each harness adds its row here when it lands (tester kit, "Rules every harness follows").
+
+| What | Command | Expected |
+| --- | --- | --- |

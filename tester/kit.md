@@ -1,17 +1,19 @@
 # The tester kit for spec 1
 
-Status: approved by Rahul 2026-11-04, after Codex reviews 55 to 60. The kit, its cards and all
-seven harnesses live in this repo, not in the product repos (Rahul, 2026-11-04: "keep the repo
-clean and focused"). Spec 1 is `fbx-exchange/specs/001-crypto-batch-demo.md`; its rules and
-Done when items are cited from there.
+Status: approved by Rahul 2026-11-04, after Codex reviews 55 to 60.
+On 2026-11-04 the kit moved out of the product repos into this one (Rahul: "keep the
+repo clean and focused"). All harnesses live here except K6, which is product CI and lives in
+`fbx-ccxt`. Where each harness lives, and K7 leaving spec 1's size count, were decided in that
+move and are for Rahul's approval. Spec 1 is `fbx-exchange/specs/001-crypto-batch-demo.md`; its
+rules and Done when items are cited from there.
 
 ## Why
 
 Rahul, 2026-11-04: "I'm going to be the testers, give me harnesses that are worthy of the
 role in testing as" (the message ends there). So no outsiders are named or booked for spec 1.
 Rahul tests the demo himself, in every role spec 1 serves, and this kit gives each role the
-tools it needs to test properly. It replaces the outsider sessions in spec 1 (Done when 9 and
-milestones 0 and 4).
+tools it needs to test properly. It replaced the outsider sessions that spec 1 first planned;
+the acceptance it serves is in `plans/spec-1-delivery.md`.
 
 ## What a lone tester misses, what the kit does about it, and what stays a gap
 
@@ -135,7 +137,7 @@ The cards live in `tester/cards/`, one file per seat. Rahul approves them at mil
     - **a sniper** that watches Coinbase and, when the mid moves more than a set number of
       ticks since the last seal, sends orders that hit quotes left stale by the move.
 - **Presets:** `quiet` and `normal` (most batches trade) run the bots. `busy` runs spec 1's
-  Done when 10 generator instead, on its own 200 certification liquidity accounts: on average
+  Done when 9 generator instead, on its own 200 certification liquidity accounts: on average
   each sends 7.5 requests a second and holds 50 open orders, inside the limits of 20 and 200.
   `fbx-crowd hold` stops every bot from sending for named batches, which the switchboard uses.
 - **Built on:** the agent kinds of ABIDES (J.P. Morgan's open source market simulator):
@@ -329,13 +331,15 @@ The cards live in `tester/cards/`, one file per seat. Rahul approves them at mil
   folder (40 MB) loads an exchange class from outside ccxt once it is registered on
   `ccxt.async_support` under its id, so no fork is needed. The runner pins that ccxt tag.
   ccxt documents its private tests as not changing balances.
-- **Coverage:** a manifest in this repo maps each method `fbx-ccxt` offers (rule 15) to
+- **Coverage:** a manifest in `fbx-ccxt` maps each method `fbx-ccxt` offers (rule 15) to
   the ccxt tests that cover it, and lists the methods ccxt has no live test for; those are
   covered by `fbx-ccxt`'s own tests. The runner's list of tests run, skipped and failed must
   match the manifest, so a new skip or a missing test fails the run. The full live run is
   first possible at milestone 3, when certification is up; what was checked on 2026-11-04 is
   only that the runner loads the class.
-- **Lives in:** this repo; nightly against certification and on demand.
+- **Lives in:** `fbx-ccxt`, as part of its own CI: nightly against certification and on demand.
+  Unlike the other harnesses, this is an automated test of a product, so it stays with the
+  product.
 - **Verify:** passes for every supported method; fails on a build whose `fetchMyTrades`
   returns a malformed trade.
 
@@ -409,12 +413,12 @@ The cards live in `tester/cards/`, one file per seat. Rahul approves them at mil
 | K7 audit | 700 Rust | 3 | replay (milestone 2) |
 
 That is about 2,850 lines of Python and Terraform, capped at 3,500, and 700 lines of Rust, all
-in this repo. Rahul sees the count by language at each milestone. Rahul's own time:
+in this repo except K6's 100 lines in `fbx-ccxt`. Rahul sees the count by language at each milestone. Rahul's own time:
 about an hour to approve the cards, and about three hours per seat session.
 
 **The honest risk.** The kit is about 18 days of build work, Claude's, on top of spec 1's own
 milestones 2 and 3, in the 27 working days from 2026-11-05 to 2026-12-11. The days above are a
-guess, not a measurement. Milestone 1's real time (spec 1 measures it) is the first evidence;
+guess, not a measurement. Milestone 1's real time (the delivery plan measures it) is the first evidence;
 if it shows the plan does not fit, the cut list below applies, or the sessions move.
 
 These slot into spec 1's milestones (`plans/spec-1-delivery.md`). Like those, they are

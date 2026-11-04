@@ -41,4 +41,4 @@ on the page (the API still publishes the curves). The records rules are never cu
 
 The clearing and allocation code (old `fbx-auction`) and the ccxt class (old
 `connectors/ccxt`), each ported in reviewed PRs, cut to this scope, and fixed for the defects
-in `rust-guidelines-audit.md`. Nothing else is ported.
+in `plans/rust-guidelines-audit.md`. Nothing else is ported.

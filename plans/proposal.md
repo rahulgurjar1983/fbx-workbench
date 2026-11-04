@@ -1,6 +1,8 @@
 # Proposal: restart FBatchEx in fresh repos
 
 Status: approved by Rahul 2026-11-04 ("I approve spec and proposal"), after his review of 2026-11-03 and Codex review 4.
+The same day, after Rahul asked to keep fbx-exchange to the product, the `fbx-workbench` row and
+the rule on where plans live were added; those are for his approval.
 
 ## Why
 
@@ -45,7 +47,7 @@ participants." So:
 
 The old repo grew to 263,073 lines of Rust, 42% of it loop machinery, and was never measured
 against an outside standard. Microsoft's lint set finds 4,630 issues in it, including real
-defects in money code (`rust-guidelines-audit.md`). Lints alone would not have stopped the
+defects in money code (`plans/rust-guidelines-audit.md`). Lints alone would not have stopped the
 growth; the ban on unattended loops (below) does that. From the first commit of each new repo:
 
 - Follow the [Microsoft Pragmatic Rust Guidelines](https://microsoft.github.io/rust-guidelines/).

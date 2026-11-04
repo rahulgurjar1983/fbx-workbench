@@ -1,0 +1,71 @@
+--- /tmp/claude-29999/-home-oem-claude-fbatchex/5c5b00d8-95f9-4495-8cc6-3b1618d03745/scratchpad/orig-Cargo.toml	2026-11-03 20:51:51.039349652 +1100
++++ /tmp/claude-29999/-home-oem-claude-fbatchex/5c5b00d8-95f9-4495-8cc6-3b1618d03745/scratchpad/audit/src/Cargo.toml	2026-11-03 20:38:14.713410251 +1100
+@@ -39,19 +39,65 @@
+ publish = false
+ 
+ [workspace.lints.rust]
++ambiguous_negative_literals = "warn"
++missing_debug_implementations = "warn"
++redundant_imports = "warn"
++redundant_lifetimes = "warn"
++trivial_numeric_casts = "warn"
++unsafe_op_in_unsafe_fn = "warn"
++unused_lifetimes = "warn"
+ # Infosec + dead-code posture (spec 20). No unsafe in the venue; no dead code.
+ unsafe_code = "deny"
+-dead_code = "deny"
+-unused_imports = "deny"
++dead_code = "warn"
++unused_imports = "warn"
+ # cargo-kani sets --cfg=kani for bounded model checking (spec 21, GATE 2). Declare
+ # it so the normal -D warnings build does not flag the cfg(kani) proof harnesses.
+ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+ 
+ [workspace.lints.clippy]
++cargo = { level = "warn", priority = -1 }
++complexity = { level = "warn", priority = -1 }
++correctness = { level = "warn", priority = -1 }
++pedantic = { level = "warn", priority = -1 }
++perf = { level = "warn", priority = -1 }
++style = { level = "warn", priority = -1 }
++suspicious = { level = "warn", priority = -1 }
++# nursery = { level = "warn", priority = -1 }  # optional, might cause more false positives
++
++# Additional lints are from the `restriction` and `nursery` group that prevent specific
++# constructs being used in source code in order to drive up consistency,
++# quality, and brevity
++allow_attributes_without_reason = "warn"
++as_pointer_underscore = "warn"
++assertions_on_result_states = "warn"
++clone_on_ref_ptr = "warn"
++deref_by_slicing = "warn"
++disallowed_script_idents = "warn"
++empty_drop = "warn"
++empty_enum_variants_with_brackets = "warn"
++empty_structs_with_brackets = "warn"
++fn_to_numeric_cast_any = "warn"
++if_then_some_else_none = "warn"
++map_err_ignore = "warn"
++redundant_type_annotations = "warn"
++renamed_function_params = "warn"
++semicolon_outside_block = "warn"
++undocumented_unsafe_blocks = "warn"
++unnecessary_safety_comment = "warn"
++unnecessary_safety_doc = "warn"
++unneeded_field_pattern = "warn"
++unused_result_ok = "warn"
++too_long_first_doc_paragraph = "warn"
++
++# May cause issues with structured logging otherwise.
++literal_string_with_formatting_args = "allow"
++
++# Define custom opt outs here
++# ...
+ # Match-path code must avoid float; deny it where it matters (per crate too).
+ float_arithmetic = "warn"
+ # Cyclomatic/cognitive complexity budget (threshold in clippy.toml), enforced.
+-cognitive_complexity = "deny"
++cognitive_complexity = "warn"
+ 
+ [profile.dev]
+ debug = 1
