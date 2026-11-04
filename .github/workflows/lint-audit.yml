@@ -1,0 +1,50 @@
+name: lint-audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    environment: old-repo-read
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: rahulgurjar1983/fbatchex
+          ref: 4e8756c616682198d0f20e0d8d4a3dde7441a485
+          path: old
+          token: ${{ secrets.FBATCHEX_READ_TOKEN }}
+          persist-credentials: false
+      - name: what this run used
+        run: |
+          {
+            echo "workbench commit: $(git rev-parse HEAD)"
+            echo "old repo commit: $(git -C old rev-parse HEAD)"
+            echo "$(cd old && rustc -V)"
+            echo "$(cd old && cargo -V)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: apply the lint patch
+        run: patch old/Cargo.toml audit/cargo-toml.patch
+      - name: clippy with the old commit's toolchain and lock file
+        working-directory: old
+        run: |
+          set -o pipefail
+          cargo clippy --workspace --all-targets --locked --message-format=json | gzip -n > ../clippy-diagnostics.json.gz
+      - name: count
+        run: |
+          python3 audit/count.py old clippy-diagnostics.json.gz | tee counts.txt
+          cat counts.txt >> "$GITHUB_STEP_SUMMARY"
+          test "$(head -1 counts.txt)" = "unique (lint, file, line, column) findings: 4630"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: lint-audit
+          path: |
+            clippy-diagnostics.json.gz
+            counts.txt
+          if-no-files-found: error
