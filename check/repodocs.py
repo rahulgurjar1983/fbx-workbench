@@ -9,12 +9,14 @@ import tomllib
 from importlib import metadata
 from pathlib import Path
 
-VERSION = "3"
+VERSION = "4"
 IMAGE = "structurizr/structurizr@sha256:8aebde645a7cc8d3b9e1e774cd6d75a84ce45d74ae70eb783876182fe7db31a2"
 NEEDS = {"cogapp": "3.6.0", "PyYAML": "6.0.3"}
 SECTIONS = ["Purpose", "Use it", "How it works", "Who does what", "Verify"]
 MARKERS = {"diagrams": "How it works", "crates": "How it works", "patterns": "How it works", "roles": "Who does what", "raci": "Who does what"}
 NOT_MERMAID = {"imageViews"}
+IGNORABLE = {"model.softwaresystem.documentation", "model.softwaresystem.decisions"}
+BEFORE = "(before the first section)"
 HERE = Path(__file__).resolve().parent
 
 
@@ -64,8 +66,8 @@ def includes():
     for path in sorted((ROOT / "docs").rglob("*.dsl")):
         for m in re.finditer(r"^\s*!include\s+(\S+)", path.read_text(), re.M):
             target = (path.parent / m.group(1)).resolve()
-            if not target.is_relative_to(docs):
-                fail(f"{path.relative_to(ROOT)} includes {m.group(1)}, outside docs/, which the export cache does not follow")
+            if "://" in m.group(1) or not target.is_relative_to(docs) or not target.exists():
+                fail(f"{path.relative_to(ROOT)} includes {m.group(1)}, which is not a file inside docs/; the export cache hashes only docs/")
 
 
 def inputs():
@@ -186,7 +188,7 @@ def diagrams():
 
 
 def names(ids, model):
-    return ", ".join(model[i]["name"] if i in model else i for i in ids)
+    return ", ".join(model[i]["name"] if i in model else str(i) for i in ids)
 
 
 def as_list(value):
@@ -209,7 +211,7 @@ def patterns():
 def roles():
     model = elements()
     actors = raci_file().get("actors", {})
-    rows = [(model[i]["name"], model[i]["kind"], model[i].get("description", ""), "; ".join(as_list(a.get("expects")))) for i, a in actors.items() if i in model]
+    rows = [(model[i]["name"], model[i]["kind"], model[i].get("description", ""), "; ".join(str(e) for e in as_list(a.get("expects")))) for i, a in actors.items() if i in model]
     return "### Roles\n\n" + table(["Who", "Kind", "What it is", "What is expected of it"], rows)
 
 
@@ -278,6 +280,10 @@ def coverage():
     ws = workspace()
     model = elements(ws)
     fails = []
+    prefix = "structurizr.inspection."
+    for key, value in sorted(ws.get("properties", {}).items()):
+        if key.startswith(prefix) and str(value).lower() == "ignore" and key[len(prefix):] not in IGNORABLE:
+            fails.append(f"docs/workspace.dsl ignores the inspection {key[len(prefix):]}, which spec 2 does not allow")
     if not any(len(v.get("relationships", [])) >= 2 for v in ws["views"].get("dynamicViews", [])):
         fails.append("docs/workspace.dsl needs a dynamic view of at least two steps, for the main flow")
     packages = members()
@@ -342,7 +348,7 @@ def readme():
     found = [line[3:].strip() for line in lines if line.startswith("## ")]
     if [s for s in found if s in SECTIONS] != SECTIONS:
         return [f"README.md lacks the sections {', '.join(SECTIONS)} in that order (found {', '.join(found)})"]
-    section = None
+    section = BEFORE
     placed = []
     verify = []
     for line in lines:
@@ -363,11 +369,58 @@ def readme():
         order = [m for m, s in placed if s == sect and m in expected]
         if sorted(order) == sorted(expected) and order != expected:
             fails.append(f"README.md's markers under {sect} must run {', '.join(expected)}, in that order")
-    rows = [line for line in verify if line.startswith("|")]
-    head = [c.strip() for c in rows[0].strip("|").split("|")] if rows else []
-    if not ("Command" in head and "Expected" in head and len(rows) >= 3 and set(rows[1].replace("|", "").strip()) <= set("-: ")):
+    if verify_table(verify) is None:
         fails.append("README.md's Verify section needs a table with Command and Expected columns and a row")
     return fails
+
+
+def split_row(line):
+    return [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+
+
+def verify_table(lines):
+    rows = [line for line in lines if line.startswith("|")]
+    if len(rows) < 3 or not set(rows[1].replace("|", "").strip()) <= set("-: "):
+        return None
+    head = split_row(rows[0])
+    if "Command" not in head or "Expected" not in head:
+        return None
+    c, e = head.index("Command"), head.index("Expected")
+    body = [split_row(r) for r in rows[2:]]
+    body = [r for r in body if len(r) > max(c, e) and r[c] and r[e]]
+    return [(r[0], r[c], r[e]) for r in body] or None
+
+
+def verify():
+    lines = (ROOT / "README.md").read_text().splitlines()
+    start = next((i for i, line in enumerate(lines) if line.strip() == "## Verify"), None)
+    if start is None:
+        fail("README.md has no Verify section")
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    table = verify_table(lines[start + 1 : end])
+    if table is None:
+        fail("README.md's Verify section needs a table with Command and Expected columns and a row")
+    fails = []
+    counted = 0
+    for what, command, expected in table:
+        claimed = [int(n) for n in re.findall(r"`(\d+) passed`", expected)]
+        if not claimed:
+            continue
+        counted += 1
+        spans = re.findall(r"`([^`]+)`", command)
+        if not spans:
+            fails.append(f"README.md's Verify row {what[:60]!r} claims counts but names no command")
+            continue
+        r = subprocess.run(["bash", "-c", " && ".join(spans)], cwd=ROOT, capture_output=True, text=True)
+        out = r.stdout + r.stderr
+        gave = [int(n) for n in re.findall(r"test result: \w+\. (\d+) passed", out) if int(n)]
+        if r.returncode != 0:
+            fails.append(f"README.md's Verify row {what[:60]!r}: the command failed (exit {r.returncode})\n{out[-2000:]}")
+        elif gave != [n for n in claimed if n]:
+            fails.append(f"README.md's Verify row {what[:60]!r} claims {' and '.join(f'{n} passed' for n in claimed)}; the command gave {' and '.join(f'{n} passed' for n in gave) or 'no tests'}")
+    if fails:
+        fail("Verify table:\n- " + "\n- ".join(fails))
+    print(f"PASS every count in README.md's Verify table holds ({counted} rows run)")
 
 
 def cog(*args):
@@ -384,21 +437,20 @@ def gen():
 
 def check():
     export()
-    fails = readme()
+    fails = readme() + coverage()
     r = cog("--check")
     tool = Path(__file__).resolve().relative_to(ROOT)
     if r.returncode == 5:
         fails.append(f"README.md is stale: run python3 {tool} gen")
     elif r.returncode != 0:
         fails.append(f"cog could not run the README's markers (exit {r.returncode}):\n{r.stdout}{r.stderr}")
-    fails += coverage()
     if fails:
         fail("repo docs:\n- " + "\n- ".join(fails))
     print(f"PASS README.md is current and docs/workspace.dsl and docs/raci.toml cover the repo (repodocs {VERSION})")
 
 
 if __name__ == "__main__":
-    commands = {"export": export, "gen": gen, "check": check}
+    commands = {"export": export, "gen": gen, "check": check, "verify": verify}
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
         fail(f"usage: repodocs.py {'|'.join(commands)}")
     commands[sys.argv[1]]()
