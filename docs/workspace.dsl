@@ -15,6 +15,7 @@ workspace "fbx-workbench" "Code that tests the FBX product repos from the outsid
         products = softwareSystem "FBX product repos" "fbx-exchange and fbx-ccxt, which the tester kit's harnesses will drive" "External"
         claudedoc = softwareSystem "Claude Doc" "FBX Restart: Spec 1 and Proposal; holds the plans, the tester kit and the audit tab" "External"
         github = softwareSystem "GitHub" "Hosts the repo, its runs and their artifacts" "External"
+        structurizr = softwareSystem "Structurizr" "The C4 model tool, run as a pinned Docker image" "External"
 
         workbench = softwareSystem "fbx-workbench" "Harnesses and audits that test the product repos from outside; nothing here ships" {
             audit = container "Lint audit" "Runs clippy with the lint patch over the old repo and counts the findings" "GitHub Actions, Python" {
@@ -23,9 +24,10 @@ workspace "fbx-workbench" "Code that tests the FBX product repos from the outsid
                     "patterns" "Reproducible audit: the run pins the old commit, uses that commit's own toolchain and lock file, and keeps its output as a run artifact, not in git"
                 }
             }
-            ci = container "Docs check" "Checks this README on every pull request" "GitHub Actions" {
+            ci = container "Docs check" "check/repodocs.py: regenerates this README from docs/workspace.dsl and docs/raci.toml, and fails if it is stale or misses part of the repo" "GitHub Actions, Python" {
                 properties {
                     "ci" "docs"
+                    "patterns" "Docs as code: the model and the RACI are files, and the README is generated from them"
                 }
             }
         }
@@ -37,7 +39,8 @@ workspace "fbx-workbench" "Code that tests the FBX product repos from the outsid
         builder -> products "Will test from outside, through the tester kit" "harnesses"
         owner -> claudedoc "Reads and steers" "web"
         reviewer -> github "Reads each push and reports findings" "read-only"
-        github -> ci "Runs on each push" "GitHub Actions"
+        github -> ci "Runs on each pull request and main push" "GitHub Actions"
+        ci -> structurizr "Validates the model and exports the diagrams with" "Docker"
     }
 
     views {

@@ -25,7 +25,7 @@ for this job") and is for his approval.
 
 ## How it works
 
-The diagrams and tables below are generated from `docs/workspace.dsl` and `docs/raci.toml`; edit
+The diagrams and the Patterns, Roles and RACI tables below are generated from `docs/workspace.dsl` and `docs/raci.toml`; edit
 those and run `python3 check/repodocs.py gen` (it needs Docker and `pip install cogapp==3.6.0 PyYAML==6.0.3 markdown-it-py==4.0.0`; see fbx-common spec 2).
 
 <!-- [[[cog import repodocs; cog.out(repodocs.diagrams()) ]]] -->
@@ -54,17 +54,20 @@ graph LR
     style 6 fill:#eeeeee,stroke:#a6a6a6,color:#444444
     7["<div style='font-weight: bold'>GitHub</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>Hosts the repo, its runs and<br />their artifacts</div>"]
     style 7 fill:#eeeeee,stroke:#a6a6a6,color:#444444
-    8["<div style='font-weight: bold'>fbx-workbench</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>Harnesses and audits that<br />test the product repos from<br />outside; nothing here ships</div>"]
-    style 8 fill:#ffffff,stroke:#444444,color:#444444
+    8["<div style='font-weight: bold'>Structurizr</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>The C4 model tool, run as a<br />pinned Docker image</div>"]
+    style 8 fill:#eeeeee,stroke:#a6a6a6,color:#444444
+    9["<div style='font-weight: bold'>fbx-workbench</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>Harnesses and audits that<br />test the product repos from<br />outside; nothing here ships</div>"]
+    style 9 fill:#ffffff,stroke:#444444,color:#444444
 
-    8-. "<div>Checks out, with a 7-day<br />read-only token</div><div style='font-size: 70%'>[git]</div>" .->4
-    8-. "<div>Keeps<br />clippy-diagnostics.json.gz<br />and counts.txt as an artifact</div><div style='font-size: 70%'>[actions/upload-artifact]</div>" .->7
-    2-. "<div>Starts by hand</div><div style='font-size: 70%'>[gh workflow run]</div>" .->8
+    9-. "<div>Checks out, with a 7-day<br />read-only token</div><div style='font-size: 70%'>[git]</div>" .->4
+    9-. "<div>Keeps<br />clippy-diagnostics.json.gz<br />and counts.txt as an artifact</div><div style='font-size: 70%'>[actions/upload-artifact]</div>" .->7
+    2-. "<div>Starts by hand</div><div style='font-size: 70%'>[gh workflow run]</div>" .->9
     2-. "<div>Writes the audit numbers into</div><div style='font-size: 70%'>[Claude Docs]</div>" .->6
     2-. "<div>Will test from outside,<br />through the tester kit</div><div style='font-size: 70%'>[harnesses]</div>" .->5
     1-. "<div>Reads and steers</div><div style='font-size: 70%'>[web]</div>" .->6
     3-. "<div>Reads each push and reports<br />findings</div><div style='font-size: 70%'>[read-only]</div>" .->7
-    7-. "<div>Runs on each push</div><div style='font-size: 70%'>[GitHub Actions]</div>" .->8
+    7-. "<div>Runs on each pull request and<br />main push</div><div style='font-size: 70%'>[GitHub Actions]</div>" .->9
+    9-. "<div>Validates the model and<br />exports the diagrams with</div><div style='font-size: 70%'>[Docker]</div>" .->8
 
   end
 ```
@@ -86,20 +89,23 @@ graph LR
     style 4 fill:#eeeeee,stroke:#a6a6a6,color:#444444
     7["<div style='font-weight: bold'>GitHub</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>Hosts the repo, its runs and<br />their artifacts</div>"]
     style 7 fill:#eeeeee,stroke:#a6a6a6,color:#444444
+    8["<div style='font-weight: bold'>Structurizr</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>The C4 model tool, run as a<br />pinned Docker image</div>"]
+    style 8 fill:#eeeeee,stroke:#a6a6a6,color:#444444
 
-    subgraph 8 ["fbx-workbench"]
-      style 8 fill:#ffffff,stroke:#444444,color:#444444
-
-      10["<div style='font-weight: bold'>Docs check</div><div style='font-size: 70%; margin-top: 0px'>[Container: GitHub Actions]</div><div style='font-size: 80%; margin-top:10px'>Checks this README on every<br />pull request</div>"]
-      style 10 fill:#ffffff,stroke:#444444,color:#444444
-      9["<div style='font-weight: bold'>Lint audit</div><div style='font-size: 70%; margin-top: 0px'>[Container: GitHub Actions, Python]</div><div style='font-size: 80%; margin-top:10px'>Runs clippy with the lint<br />patch over the old repo and<br />counts the findings</div>"]
+    subgraph 9 ["fbx-workbench"]
       style 9 fill:#ffffff,stroke:#444444,color:#444444
+
+      10["<div style='font-weight: bold'>Lint audit</div><div style='font-size: 70%; margin-top: 0px'>[Container: GitHub Actions, Python]</div><div style='font-size: 80%; margin-top:10px'>Runs clippy with the lint<br />patch over the old repo and<br />counts the findings</div>"]
+      style 10 fill:#ffffff,stroke:#444444,color:#444444
+      11["<div style='font-weight: bold'>Docs check</div><div style='font-size: 70%; margin-top: 0px'>[Container: GitHub Actions, Python]</div><div style='font-size: 80%; margin-top:10px'>check/repodocs.py:<br />regenerates this README from<br />docs/workspace.dsl and<br />docs/raci.toml, and fails if<br />it is stale or misses part of<br />the repo</div>"]
+      style 11 fill:#ffffff,stroke:#444444,color:#444444
     end
 
-    9-. "<div>Checks out, with a 7-day<br />read-only token</div><div style='font-size: 70%'>[git]</div>" .->4
-    9-. "<div>Keeps<br />clippy-diagnostics.json.gz<br />and counts.txt as an artifact</div><div style='font-size: 70%'>[actions/upload-artifact]</div>" .->7
-    2-. "<div>Starts by hand</div><div style='font-size: 70%'>[gh workflow run]</div>" .->9
-    7-. "<div>Runs on each push</div><div style='font-size: 70%'>[GitHub Actions]</div>" .->10
+    10-. "<div>Checks out, with a 7-day<br />read-only token</div><div style='font-size: 70%'>[git]</div>" .->4
+    10-. "<div>Keeps<br />clippy-diagnostics.json.gz<br />and counts.txt as an artifact</div><div style='font-size: 70%'>[actions/upload-artifact]</div>" .->7
+    2-. "<div>Starts by hand</div><div style='font-size: 70%'>[gh workflow run]</div>" .->10
+    7-. "<div>Runs on each pull request and<br />main push</div><div style='font-size: 70%'>[GitHub Actions]</div>" .->11
+    11-. "<div>Validates the model and<br />exports the diagrams with</div><div style='font-size: 70%'>[Docker]</div>" .->8
 
   end
 ```
@@ -115,11 +121,11 @@ graph LR
   subgraph diagram ["Dynamic View: fbx-workbench"]
     style diagram fill:#ffffff,stroke:#ffffff
 
-    subgraph 8 ["fbx-workbench"]
-      style 8 fill:#ffffff,stroke:#444444,color:#444444
-
-      9["<div style='font-weight: bold'>Lint audit</div><div style='font-size: 70%; margin-top: 0px'>[Container: GitHub Actions, Python]</div><div style='font-size: 80%; margin-top:10px'>Runs clippy with the lint<br />patch over the old repo and<br />counts the findings</div>"]
+    subgraph 9 ["fbx-workbench"]
       style 9 fill:#ffffff,stroke:#444444,color:#444444
+
+      10["<div style='font-weight: bold'>Lint audit</div><div style='font-size: 70%; margin-top: 0px'>[Container: GitHub Actions, Python]</div><div style='font-size: 80%; margin-top:10px'>Runs clippy with the lint<br />patch over the old repo and<br />counts the findings</div>"]
+      style 10 fill:#ffffff,stroke:#444444,color:#444444
     end
 
     2["<div style='font-weight: bold'>Builder</div><div style='font-size: 70%; margin-top: 0px'>[Person]</div><div style='font-size: 80%; margin-top:10px'>Claude Code: writes the<br />specs, tests and code, and<br />runs the checks</div>"]
@@ -129,9 +135,9 @@ graph LR
     7["<div style='font-weight: bold'>GitHub</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>Hosts the repo, its runs and<br />their artifacts</div>"]
     style 7 fill:#eeeeee,stroke:#a6a6a6,color:#444444
 
-    2-. "<div>1. Starts the run</div><div style='font-size: 70%'>[gh workflow run]</div>" .->9
-    9-. "<div>2. Checks out the pinned<br />commit with the read token</div><div style='font-size: 70%'>[git]</div>" .->4
-    9-. "<div>3. Keeps the diagnostics and<br />the counts</div><div style='font-size: 70%'>[actions/upload-artifact]</div>" .->7
+    2-. "<div>1. Starts the run</div><div style='font-size: 70%'>[gh workflow run]</div>" .->10
+    10-. "<div>2. Checks out the pinned<br />commit with the read token</div><div style='font-size: 70%'>[git]</div>" .->4
+    10-. "<div>3. Keeps the diagnostics and<br />the counts</div><div style='font-size: 70%'>[actions/upload-artifact]</div>" .->7
 
   end
 ```
@@ -143,6 +149,7 @@ graph LR
 | Where | Pattern | Why |
 |---|---|---|
 | Lint audit | Reproducible audit | the run pins the old commit, uses that commit's own toolchain and lock file, and keeps its output as a run artifact, not in git |
+| Docs check | Docs as code | the model and the RACI are files, and the README is generated from them |
 <!-- [[[end]]] -->
 
 ## Who does what
@@ -156,7 +163,7 @@ graph LR
 | Builder | Person | Claude Code: writes the specs, tests and code, and runs the checks | Writes a spec for each request, then failing tests, then the code; Keeps every check green, and the README current; Keeps plans out of git, in the Claude Doc |
 | Reviewer | Person | Codex or DeepSeek: reviews every push adversarially, read-only | Reviews every push, adversarially and read-only; Ends with READY or NOT READY |
 | Lint audit | Container | Runs clippy with the lint patch over the old repo and counts the findings | Reads the old repo only at the pinned commit, read-only; Gives the same counts on every run of the same commit |
-| Docs check | Container | Checks this README on every pull request | Runs on every pull request; Fails hard when a tool is missing |
+| Docs check | Container | check/repodocs.py: regenerates this README from docs/workspace.dsl and docs/raci.toml, and fails if it is stale or misses part of the repo | Runs on every pull request; Fails hard when a tool is missing |
 <!-- [[[end]]] -->
 
 <!-- [[[cog import repodocs; cog.out(repodocs.raci()) ]]] -->
@@ -179,7 +186,7 @@ Each harness adds its row here when it lands.
 | What | Command | Expected |
 | --- | --- | --- |
 | This README is current, and the model and RACI cover the repo (fbx-common spec 2) | `python3 check/repodocs.py check` | last line starts `PASS`, exit 0 |
-| Rust audit numbers | `gh workflow run lint-audit -R rahulgurjar1983/fbx-workbench --ref main`, then `gh run watch <run id> -R rahulgurjar1983/fbx-workbench --exit-status` | exit 0; the run summary contains `unique (lint, file, line, column) findings: 4630`; artifact `lint-audit` holds `clippy-diagnostics.json.gz` and `counts.txt` |
+| Rust audit numbers | `gh workflow run lint-audit -R rahulgurjar1983/fbx-workbench --ref main`, then `gh run watch "$(gh run list --workflow=lint-audit -R rahulgurjar1983/fbx-workbench --limit 1 --json databaseId --jq '.[0].databaseId')" -R rahulgurjar1983/fbx-workbench --exit-status` | exit 0; the run summary contains `unique (lint, file, line, column) findings: 4630`; artifact `lint-audit` holds `clippy-diagnostics.json.gz` and `counts.txt` |
 
 The job reads the private `fbatchex` repo, so it needs a read token first. Make a fine-grained
 token on github.com (Settings, Developer settings, Fine-grained tokens): owner
