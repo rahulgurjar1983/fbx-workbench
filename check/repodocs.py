@@ -9,12 +9,12 @@ import tomllib
 from importlib import metadata
 from pathlib import Path
 
-VERSION = "2"
+VERSION = "3"
 IMAGE = "structurizr/structurizr@sha256:8aebde645a7cc8d3b9e1e774cd6d75a84ce45d74ae70eb783876182fe7db31a2"
 NEEDS = {"cogapp": "3.6.0", "PyYAML": "6.0.3"}
 SECTIONS = ["Purpose", "Use it", "How it works", "Who does what", "Verify"]
 MARKERS = {"diagrams": "How it works", "crates": "How it works", "patterns": "How it works", "roles": "Who does what", "raci": "Who does what"}
-VIEW_KINDS = ["systemLandscapeViews", "systemContextViews", "containerViews", "componentViews", "dynamicViews", "deploymentViews"]
+NOT_MERMAID = {"imageViews"}
 HERE = Path(__file__).resolve().parent
 
 
@@ -59,6 +59,15 @@ def structurizr(*args):
     )
 
 
+def includes():
+    docs = (ROOT / "docs").resolve()
+    for path in sorted((ROOT / "docs").rglob("*.dsl")):
+        for m in re.finditer(r"^\s*!include\s+(\S+)", path.read_text(), re.M):
+            target = (path.parent / m.group(1)).resolve()
+            if not target.is_relative_to(docs):
+                fail(f"{path.relative_to(ROOT)} includes {m.group(1)}, outside docs/, which the export cache does not follow")
+
+
 def inputs():
     digest = hashlib.sha256(f"{VERSION}\0{IMAGE}\0".encode())
     for path in sorted(p for p in (ROOT / "docs").rglob("*") if p.is_file() and p.name != "raci.toml"):
@@ -67,20 +76,26 @@ def inputs():
 
 
 def exported():
-    path = OUT / "workspace.json"
-    if not path.is_file():
-        return False
     try:
-        ws = json.loads(path.read_text())
-    except json.JSONDecodeError:
+        ws = json.loads((OUT / "workspace.json").read_text())
+        return bool(views(ws)) and all((OUT / f"structurizr-{v['key']}.mmd").is_file() for v in views(ws))
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError):
         return False
-    return all((OUT / f"structurizr-{v['key']}.mmd").is_file() for v in views(ws))
+
+
+def inspection(ws):
+    props = ws.get("properties", {})
+    try:
+        return int(props["structurizr.inspection.error"]), int(props["structurizr.inspection.warning"])
+    except (KeyError, ValueError):
+        fail("Structurizr's export carries no inspection counts")
 
 
 def export():
     needs()
     if not (ROOT / "docs" / "workspace.dsl").is_file():
         fail("docs/workspace.dsl is missing")
+    includes()
     digest = inputs()
     stamp = OUT / "inputs.sha256"
     image = subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, text=True).returncode == 0
@@ -92,15 +107,17 @@ def export():
     r = structurizr("validate", "-workspace", "docs/workspace.dsl")
     if r.returncode != 0:
         fail(f"Structurizr validate failed:\n{r.stdout}{r.stderr}")
-    r = structurizr("inspect", "-workspace", "docs/workspace.dsl")
-    report = [line for line in (r.stdout + r.stderr).splitlines() if re.match(r"(ERROR|WARNING|INFO|IGNORE)\s*\|", line)]
-    found = [line for line in report if line.startswith(("ERROR", "WARNING"))]
-    if found or (r.returncode != 0 and not report):
-        fail("Structurizr inspect found errors:\n" + ("\n".join(found) or r.stdout + r.stderr))
-    for form in ("json", "mermaid"):
-        r = structurizr("export", "-workspace", "docs/workspace.dsl", "-format", form, "-output", "out")
-        if r.returncode != 0:
-            fail(f"Structurizr export {form} failed:\n{r.stdout}{r.stderr}")
+    r = structurizr("export", "-workspace", "docs/workspace.dsl", "-format", "json", "-output", "out")
+    if r.returncode != 0:
+        fail(f"Structurizr export json failed:\n{r.stdout}{r.stderr}")
+    errors, warnings = inspection(json.loads((OUT / "workspace.json").read_text()))
+    if errors or warnings:
+        r = structurizr("inspect", "-workspace", "docs/workspace.dsl")
+        found = [line for line in r.stdout.splitlines() + r.stderr.splitlines() if line.startswith(("ERROR", "WARNING"))]
+        fail(f"Structurizr inspect found errors ({errors} errors, {warnings} warnings):\n" + "\n".join(found))
+    r = structurizr("export", "-workspace", "docs/workspace.dsl", "-format", "mermaid", "-output", "out")
+    if r.returncode != 0:
+        fail(f"Structurizr export mermaid failed:\n{r.stdout}{r.stderr}")
     if not exported():
         fail("Structurizr exported no workspace.json or a view's Mermaid")
     stamp.write_text(digest)
@@ -150,8 +167,8 @@ def table(head, rows):
 
 
 def views(ws):
-    found = [v for kind in VIEW_KINDS for v in ws["views"].get(kind, [])]
-    return sorted(found, key=lambda v: v.get("order", 0))
+    found = [v for kind, vs in ws.get("views", {}).items() if kind.endswith("Views") and kind not in NOT_MERMAID for v in vs]
+    return sorted(found, key=lambda v: (v.get("order", 0), v["key"]))
 
 
 def diagrams():
@@ -206,10 +223,7 @@ def members():
     if not rust():
         return None
     locked = ["--locked"] if (ROOT / "Cargo.lock").is_file() else []
-    try:
-        r = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1", *locked], cwd=ROOT, capture_output=True, text=True)
-    except OSError as e:
-        fail(f"cargo could not run: {e}")
+    r = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1", *locked], cwd=ROOT, capture_output=True, text=True)
     if r.returncode != 0:
         fail(f"cargo metadata failed:\n{r.stderr}")
     meta = json.loads(r.stdout)
@@ -220,21 +234,19 @@ def crates():
     packages = members()
     if not packages:
         return ""
-    ours = {p["name"] for p in packages}
-    node = lambda n: n.replace("-", "_")
-    edges = []
-    outside = set()
-    for p in sorted(packages, key=lambda p: p["name"]):
-        for d in sorted(p["dependencies"], key=lambda d: (d["name"], d.get("kind") or "")):
-            if d.get("path"):
-                arrow = "-.->|tests|" if d.get("kind") == "dev" else "-->"
-                edges.append(f"  {node(p['name'])} {arrow} {node(d['name'])}")
-                if d["name"] not in ours:
-                    outside.add(d["name"])
+    ours = sorted({p["name"] for p in packages})
+    outside = sorted({d["name"] for p in packages for d in p["dependencies"] if d.get("path") and d["name"] not in ours})
+    ids = {n: f"c{i}" for i, n in enumerate(ours + outside)}
+    arrows = {None: "-->", "normal": "-->", "dev": "-.->|tests|", "build": "-.->|build|"}
     lines = ["graph LR"]
-    lines += [f'  {node(n)}["{n}"]' for n in sorted(ours)]
-    lines += [f'  {node(n)}["{n}"]:::outside' for n in sorted(outside)]
-    lines += edges
+    lines += [f'  {ids[n]}["{n}"]' for n in ours]
+    lines += [f'  {ids[n]}["{n}"]:::outside' for n in outside]
+    edges = set()
+    for p in packages:
+        for d in p["dependencies"]:
+            if d.get("path"):
+                edges.add(f"  {ids[p['name']]} {arrows.get(d.get('kind'), '-->')} {ids[d['name']]}")
+    lines += sorted(edges)
     if outside:
         lines.append("  classDef outside fill:#eeeeee,stroke:#999999")
     about = "Each crate and the crates it uses by path; grey ones come from another repo."
@@ -256,14 +268,18 @@ def yaml_files(patterns):
     return sorted(p for pat in patterns for p in ROOT.rglob(pat) if not skip & set(p.relative_to(ROOT).parts))
 
 
+def expects_ok(value):
+    return isinstance(value, list) and bool(value) and all(isinstance(e, str) and e.strip() for e in value)
+
+
 def coverage():
     import yaml
 
     ws = workspace()
     model = elements(ws)
     fails = []
-    if not ws["views"].get("dynamicViews"):
-        fails.append("docs/workspace.dsl has no dynamic view of the main flow")
+    if not any(len(v.get("relationships", [])) >= 2 for v in ws["views"].get("dynamicViews", [])):
+        fails.append("docs/workspace.dsl needs a dynamic view of at least two steps, for the main flow")
     packages = members()
     if packages is not None:
         crates_named = named(model, "crate", {"Component"})
@@ -271,15 +287,21 @@ def coverage():
         fails += [f"crate {n} has no component whose crate property names it" for n in sorted(ours - set(crates_named))]
         fails += [f"{crates_named[n]} names crate {n}, which is not in the workspace" for n in sorted(set(crates_named) - ours)]
     services = named(model, "compose")
+    found_services = set()
     for f in yaml_files(["compose*.yaml", "compose*.yml", "docker-compose*.yaml", "docker-compose*.yml"]):
         for s in sorted((yaml.safe_load(f.read_text()) or {}).get("services", {})):
+            found_services.add(s)
             if s not in services:
                 fails.append(f"Compose service {s} has no element whose compose property names it ({f.relative_to(ROOT)})")
+    fails += [f"the model names Compose service {s}, which no Compose file has" for s in sorted(set(services) - found_services)]
     jobs = named(model, "ci")
+    found_jobs = set()
     for f in yaml_files([".github/workflows/*.yml", ".github/workflows/*.yaml"]):
         for j in sorted((yaml.safe_load(f.read_text()) or {}).get("jobs", {})):
+            found_jobs.add(j)
             if j not in jobs:
                 fails.append(f"CI job {j} has no element whose ci property names it ({f.relative_to(ROOT)})")
+    fails += [f"the model names CI job {j}, which no workflow has" for j in sorted(set(jobs) - found_jobs)]
     rc = raci_file()
     actors = rc.get("actors", {})
     seen = set()
@@ -299,13 +321,15 @@ def coverage():
         if ident not in model:
             fails.append(f"RACI names {ident}, which is not in the model (actors)")
         expects = actor.get("expects")
-        if expects is not None and not (isinstance(expects, list) and all(isinstance(e, str) and e.strip() for e in expects)):
-            fails.append(f"{ident}'s expects must be a list of strings")
+        if expects is None or expects == []:
+            fails.append(f"{ident} has no expectations in docs/raci.toml")
+        elif not expects_ok(expects):
+            fails.append(f"{ident}'s expects must be a list of non-empty strings")
     for ident, el in sorted(model.items()):
         if el["kind"] in ("Person", "Container"):
             if ident not in seen:
                 fails.append(f"{ident} is in no activity")
-            if not actors.get(ident, {}).get("expects"):
+            if ident not in actors:
                 fails.append(f"{ident} has no expectations in docs/raci.toml")
     return fails
 
@@ -319,20 +343,30 @@ def readme():
     if [s for s in found if s in SECTIONS] != SECTIONS:
         return [f"README.md lacks the sections {', '.join(SECTIONS)} in that order (found {', '.join(found)})"]
     section = None
-    seen = {m: [] for m in MARKERS}
+    placed = []
+    verify = []
     for line in lines:
         if line.startswith("## "):
             section = line[3:].strip()
-        for m in re.finditer(r"\[\[\[cog\b.*?\brepodocs\.(\w+)\(\)", line):
-            if m.group(1) in seen:
-                seen[m.group(1)].append(section)
-    fails = []
-    for marker, want in MARKERS.items():
-        if marker == "crates" and not rust():
             continue
-        placed = seen[marker].count(want)
-        if placed != 1 or len(seen[marker]) != 1:
-            fails.append(f"README.md needs exactly one {marker}() marker under {want}, has {placed}")
+        if section == "Verify":
+            verify.append(line)
+        placed += [(m.group(1), section) for m in re.finditer(r"\[\[\[cog\b.*?\brepodocs\.(\w+)\(\)", line) if m.group(1) in MARKERS]
+    fails = []
+    wanted = [m for m in MARKERS if m != "crates" or rust()]
+    for marker in wanted:
+        where = [s for m, s in placed if m == marker]
+        if where != [MARKERS[marker]]:
+            fails.append(f"README.md needs exactly one {marker}() marker, under {MARKERS[marker]}; found under {', '.join(where) or 'none'}")
+    for sect in dict.fromkeys(MARKERS.values()):
+        expected = [m for m in wanted if MARKERS[m] == sect]
+        order = [m for m, s in placed if s == sect and m in expected]
+        if sorted(order) == sorted(expected) and order != expected:
+            fails.append(f"README.md's markers under {sect} must run {', '.join(expected)}, in that order")
+    rows = [line for line in verify if line.startswith("|")]
+    head = [c.strip() for c in rows[0].strip("|").split("|")] if rows else []
+    if not ("Command" in head and "Expected" in head and len(rows) >= 3 and set(rows[1].replace("|", "").strip()) <= set("-: ")):
+        fails.append("README.md's Verify section needs a table with Command and Expected columns and a row")
     return fails
 
 
