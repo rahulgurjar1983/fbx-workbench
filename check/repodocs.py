@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -8,18 +9,32 @@ import tomllib
 from importlib import metadata
 from pathlib import Path
 
-VERSION = "1"
+VERSION = "2"
 IMAGE = "structurizr/structurizr@sha256:8aebde645a7cc8d3b9e1e774cd6d75a84ce45d74ae70eb783876182fe7db31a2"
 NEEDS = {"cogapp": "3.6.0", "PyYAML": "6.0.3"}
 SECTIONS = ["Purpose", "Use it", "How it works", "Who does what", "Verify"]
+MARKERS = {"diagrams": "How it works", "crates": "How it works", "patterns": "How it works", "roles": "Who does what", "raci": "Who does what"}
 VIEW_KINDS = ["systemLandscapeViews", "systemContextViews", "containerViews", "componentViews", "dynamicViews", "deploymentViews"]
-ROOT = Path.cwd()
-OUT = ROOT / "target" / "repodocs"
 HERE = Path(__file__).resolve().parent
 
 
 def fail(message):
     sys.exit(f"FAIL {message}")
+
+
+def find_root():
+    for d in (HERE, *HERE.parents):
+        if (d / "docs" / "workspace.dsl").is_file():
+            return d
+    fail(f"no docs/workspace.dsl in {HERE} or any folder above it")
+
+
+ROOT = find_root()
+OUT = ROOT / "target" / "repodocs"
+
+
+def rust():
+    return (ROOT / "Cargo.toml").is_file()
 
 
 def needs():
@@ -30,27 +45,46 @@ def needs():
             fail(f"{package} is not installed: pip install {package}=={version}")
         if found != version:
             fail(f"{package} is {found}, not {version}: pip install {package}=={version}")
+    if shutil.which("docker") is None:
+        fail("docker is not installed; repodocs runs Structurizr in it")
+    if rust() and shutil.which("cargo") is None:
+        fail("cargo is not installed; repodocs reads the workspace's crates with it")
 
 
 def structurizr(*args):
-    r = subprocess.run(
+    return subprocess.run(
         ["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{ROOT / 'docs'}:/w/docs:ro", "-v", f"{OUT}:/w/out", "-w", "/w", IMAGE, *args],
         capture_output=True,
         text=True,
     )
-    return r
+
+
+def inputs():
+    digest = hashlib.sha256(f"{VERSION}\0{IMAGE}\0".encode())
+    for path in sorted(p for p in (ROOT / "docs").rglob("*") if p.is_file() and p.name != "raci.toml"):
+        digest.update(str(path.relative_to(ROOT)).encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def exported():
+    path = OUT / "workspace.json"
+    if not path.is_file():
+        return False
+    try:
+        ws = json.loads(path.read_text())
+    except json.JSONDecodeError:
+        return False
+    return all((OUT / f"structurizr-{v['key']}.mmd").is_file() for v in views(ws))
 
 
 def export():
-    if shutil.which("docker") is None:
-        fail("docker is not installed; repodocs runs Structurizr in it")
+    needs()
     if not (ROOT / "docs" / "workspace.dsl").is_file():
         fail("docs/workspace.dsl is missing")
-    digest = hashlib.sha256(IMAGE.encode())
-    for path in sorted(p for p in (ROOT / "docs").rglob("*") if p.is_file() and p.name != "raci.toml"):
-        digest.update(str(path.relative_to(ROOT)).encode() + b"\0" + path.read_bytes() + b"\0")
+    digest = inputs()
     stamp = OUT / "inputs.sha256"
-    if stamp.is_file() and stamp.read_text() == digest.hexdigest():
+    image = subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, text=True).returncode == 0
+    if image and stamp.is_file() and stamp.read_text() == digest and exported():
         return
     if OUT.exists():
         shutil.rmtree(OUT)
@@ -58,11 +92,18 @@ def export():
     r = structurizr("validate", "-workspace", "docs/workspace.dsl")
     if r.returncode != 0:
         fail(f"Structurizr validate failed:\n{r.stdout}{r.stderr}")
+    r = structurizr("inspect", "-workspace", "docs/workspace.dsl")
+    report = [line for line in (r.stdout + r.stderr).splitlines() if re.match(r"(ERROR|WARNING|INFO|IGNORE)\s*\|", line)]
+    found = [line for line in report if line.startswith(("ERROR", "WARNING"))]
+    if found or (r.returncode != 0 and not report):
+        fail("Structurizr inspect found errors:\n" + ("\n".join(found) or r.stdout + r.stderr))
     for form in ("json", "mermaid"):
         r = structurizr("export", "-workspace", "docs/workspace.dsl", "-format", form, "-output", "out")
         if r.returncode != 0:
             fail(f"Structurizr export {form} failed:\n{r.stdout}{r.stderr}")
-    stamp.write_text(digest.hexdigest())
+    if not exported():
+        fail("Structurizr exported no workspace.json or a view's Mermaid")
+    stamp.write_text(digest)
 
 
 def workspace():
@@ -151,7 +192,7 @@ def patterns():
 def roles():
     model = elements()
     actors = raci_file().get("actors", {})
-    rows = [(model[i]["name"], model[i]["kind"], model[i].get("description", ""), "; ".join(a.get("expects", []))) for i, a in actors.items() if i in model]
+    rows = [(model[i]["name"], model[i]["kind"], model[i].get("description", ""), "; ".join(as_list(a.get("expects")))) for i, a in actors.items() if i in model]
     return "### Roles\n\n" + table(["Who", "Kind", "What it is", "What is expected of it"], rows)
 
 
@@ -162,9 +203,13 @@ def raci():
 
 
 def members():
-    if not (ROOT / "Cargo.toml").is_file():
+    if not rust():
         return None
-    r = subprocess.run(["cargo", "+1.96.0", "metadata", "--no-deps", "--format-version", "1", "--locked"], cwd=ROOT, capture_output=True, text=True)
+    locked = ["--locked"] if (ROOT / "Cargo.lock").is_file() else []
+    try:
+        r = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1", *locked], cwd=ROOT, capture_output=True, text=True)
+    except OSError as e:
+        fail(f"cargo could not run: {e}")
     if r.returncode != 0:
         fail(f"cargo metadata failed:\n{r.stderr}")
     meta = json.loads(r.stdout)
@@ -177,19 +222,30 @@ def crates():
         return ""
     ours = {p["name"] for p in packages}
     node = lambda n: n.replace("-", "_")
-    lines = ["graph LR"]
-    lines += [f'  {node(p["name"])}["{p["name"]}"]' for p in sorted(packages, key=lambda p: p["name"])]
+    edges = []
+    outside = set()
     for p in sorted(packages, key=lambda p: p["name"]):
         for d in sorted(p["dependencies"], key=lambda d: (d["name"], d.get("kind") or "")):
-            if d["name"] in ours and d.get("path"):
+            if d.get("path"):
                 arrow = "-.->|tests|" if d.get("kind") == "dev" else "-->"
-                lines.append(f"  {node(p['name'])} {arrow} {node(d['name'])}")
-    return "### Crates\n\nEach crate and the crates it uses.\n\n```mermaid\n" + "\n".join(lines) + "\n```\n"
+                edges.append(f"  {node(p['name'])} {arrow} {node(d['name'])}")
+                if d["name"] not in ours:
+                    outside.add(d["name"])
+    lines = ["graph LR"]
+    lines += [f'  {node(n)}["{n}"]' for n in sorted(ours)]
+    lines += [f'  {node(n)}["{n}"]:::outside' for n in sorted(outside)]
+    lines += edges
+    if outside:
+        lines.append("  classDef outside fill:#eeeeee,stroke:#999999")
+    about = "Each crate and the crates it uses by path; grey ones come from another repo."
+    return f"### Crates\n\n{about}\n\n```mermaid\n" + "\n".join(lines) + "\n```\n"
 
 
-def named(model, prop):
+def named(model, prop, kinds=None):
     found = {}
     for ident, el in model.items():
+        if kinds and el["kind"] not in kinds:
+            continue
         for name in filter(None, (n.strip() for n in el.get("properties", {}).get(prop, "").split(","))):
             found[name] = ident
     return found
@@ -203,11 +259,14 @@ def yaml_files(patterns):
 def coverage():
     import yaml
 
-    model = elements()
+    ws = workspace()
+    model = elements(ws)
     fails = []
+    if not ws["views"].get("dynamicViews"):
+        fails.append("docs/workspace.dsl has no dynamic view of the main flow")
     packages = members()
     if packages is not None:
-        crates_named = named(model, "crate")
+        crates_named = named(model, "crate", {"Component"})
         ours = {p["name"] for p in packages}
         fails += [f"crate {n} has no component whose crate property names it" for n in sorted(ours - set(crates_named))]
         fails += [f"{crates_named[n]} names crate {n}, which is not in the workspace" for n in sorted(set(crates_named) - ours)]
@@ -231,12 +290,17 @@ def coverage():
             fails.append(f"{name} needs exactly one Accountable, has {len(accountable)}")
         if not as_list(a.get("r")):
             fails.append(f"{name} has no Responsible")
-        for letter in "rac" + "i":
+        for letter in "raci":
             for ident in as_list(a.get(letter)):
                 seen.add(ident)
                 if ident not in model:
                     fails.append(f"RACI names {ident}, which is not in the model ({name})")
-    fails += [f"RACI names {i}, which is not in the model (actors)" for i in sorted(actors) if i not in model]
+    for ident, actor in sorted(actors.items()):
+        if ident not in model:
+            fails.append(f"RACI names {ident}, which is not in the model (actors)")
+        expects = actor.get("expects")
+        if expects is not None and not (isinstance(expects, list) and all(isinstance(e, str) and e.strip() for e in expects)):
+            fails.append(f"{ident}'s expects must be a list of strings")
     for ident, el in sorted(model.items()):
         if el["kind"] in ("Person", "Container"):
             if ident not in seen:
@@ -246,12 +310,30 @@ def coverage():
     return fails
 
 
-def sections():
-    found = [line[3:].strip() for line in (ROOT / "README.md").read_text().splitlines() if line.startswith("## ")]
-    order = [s for s in found if s in SECTIONS]
-    if order != SECTIONS:
+def readme():
+    path = ROOT / "README.md"
+    if not path.is_file():
+        fail("README.md is missing")
+    lines = path.read_text().splitlines()
+    found = [line[3:].strip() for line in lines if line.startswith("## ")]
+    if [s for s in found if s in SECTIONS] != SECTIONS:
         return [f"README.md lacks the sections {', '.join(SECTIONS)} in that order (found {', '.join(found)})"]
-    return []
+    section = None
+    seen = {m: [] for m in MARKERS}
+    for line in lines:
+        if line.startswith("## "):
+            section = line[3:].strip()
+        for m in re.finditer(r"\[\[\[cog\b.*?\brepodocs\.(\w+)\(\)", line):
+            if m.group(1) in seen:
+                seen[m.group(1)].append(section)
+    fails = []
+    for marker, want in MARKERS.items():
+        if marker == "crates" and not rust():
+            continue
+        placed = seen[marker].count(want)
+        if placed != 1 or len(seen[marker]) != 1:
+            fails.append(f"README.md needs exactly one {marker}() marker under {want}, has {placed}")
+    return fails
 
 
 def cog(*args):
@@ -259,7 +341,6 @@ def cog(*args):
 
 
 def gen():
-    needs()
     export()
     r = cog("-r")
     if r.returncode != 0:
@@ -268,12 +349,14 @@ def gen():
 
 
 def check():
-    needs()
     export()
-    fails = sections()
+    fails = readme()
     r = cog("--check")
-    if r.returncode != 0:
-        fails.append(f"README.md is stale: run python3 {Path(__file__).relative_to(ROOT) if Path(__file__).is_relative_to(ROOT) else __file__} gen\n{r.stdout}{r.stderr}")
+    tool = Path(__file__).resolve().relative_to(ROOT)
+    if r.returncode == 5:
+        fails.append(f"README.md is stale: run python3 {tool} gen")
+    elif r.returncode != 0:
+        fails.append(f"cog could not run the README's markers (exit {r.returncode}):\n{r.stdout}{r.stderr}")
     fails += coverage()
     if fails:
         fail("repo docs:\n- " + "\n- ".join(fails))

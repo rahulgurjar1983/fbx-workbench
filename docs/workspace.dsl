@@ -1,4 +1,11 @@
 workspace "fbx-workbench" "Code that tests the FBX product repos from the outside" {
+    properties {
+        "structurizr.inspection.model.softwaresystem.documentation" "ignore"
+        "structurizr.inspection.model.softwaresystem.decisions" "ignore"
+    }
+    configuration {
+        scope softwaresystem
+    }
     model {
         owner = person "Owner" "Rahul: sets direction, approves specs, reviews each milestone"
         builder = person "Builder" "Claude Code: writes the specs, tests and code, and runs the checks"
@@ -24,22 +31,29 @@ workspace "fbx-workbench" "Code that tests the FBX product repos from the outsid
         }
 
         audit -> oldrepo "Checks out, with a 7-day read-only token" "git"
-        audit -> github "Keeps clippy-diagnostics.json.gz and counts.txt as an artifact"
+        audit -> github "Keeps clippy-diagnostics.json.gz and counts.txt as an artifact" "actions/upload-artifact"
         builder -> audit "Starts by hand" "gh workflow run"
-        builder -> claudedoc "Writes the audit numbers into"
-        builder -> products "Will test from outside, through the tester kit"
-        owner -> claudedoc "Reads and steers"
+        builder -> claudedoc "Writes the audit numbers into" "Claude Docs"
+        builder -> products "Will test from outside, through the tester kit" "harnesses"
+        owner -> claudedoc "Reads and steers" "web"
         reviewer -> github "Reads each push and reports findings" "read-only"
-        github -> ci "Runs on each push"
+        github -> ci "Runs on each push" "GitHub Actions"
     }
 
     views {
-        systemContext workbench "context" "What the workbench touches" {
+        systemContext workbench "context" "What the workbench touches, and who uses it" {
             include *
+            include owner reviewer products claudedoc
             autolayout lr
         }
         container workbench "containers" "What runs here" {
             include *
+            autolayout lr
+        }
+        dynamic workbench "audit" "One lint audit run, step by step" {
+            builder -> audit "Starts the run"
+            audit -> oldrepo "Checks out the pinned commit with the read token"
+            audit -> github "Keeps the diagnostics and the counts"
             autolayout lr
         }
         styles {
