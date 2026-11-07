@@ -9,14 +9,16 @@ import tomllib
 from importlib import metadata
 from pathlib import Path
 
-VERSION = "4"
+VERSION = "10"
 IMAGE = "structurizr/structurizr@sha256:8aebde645a7cc8d3b9e1e774cd6d75a84ce45d74ae70eb783876182fe7db31a2"
-NEEDS = {"cogapp": "3.6.0", "PyYAML": "6.0.3"}
+NEEDS = {"cogapp": "3.6.0", "PyYAML": "6.0.3", "markdown-it-py": "4.0.0"}
 SECTIONS = ["Purpose", "Use it", "How it works", "Who does what", "Verify"]
 MARKERS = {"diagrams": "How it works", "crates": "How it works", "patterns": "How it works", "roles": "Who does what", "raci": "Who does what"}
 NOT_MERMAID = {"imageViews"}
 IGNORABLE = {"model.softwaresystem.documentation", "model.softwaresystem.decisions"}
 BEFORE = "(before the first section)"
+MARKER = re.compile(r"^<!-- \[\[\[cog import repodocs; cog\.out\(repodocs\.(\w+)\(\)\) \]\]\] -->$")
+NOUNS = {"services": "service", "jobs": "job"}
 HERE = Path(__file__).resolve().parent
 
 
@@ -39,14 +41,19 @@ def rust():
     return (ROOT / "Cargo.toml").is_file()
 
 
+def package(name):
+    version = NEEDS[name]
+    try:
+        found = metadata.version(name)
+    except metadata.PackageNotFoundError:
+        fail(f"{name} is not installed: pip install {name}=={version}")
+    if found != version:
+        fail(f"{name} is {found}, not {version}: pip install {name}=={version}")
+
+
 def needs():
-    for package, version in NEEDS.items():
-        try:
-            found = metadata.version(package)
-        except metadata.PackageNotFoundError:
-            fail(f"{package} is not installed: pip install {package}=={version}")
-        if found != version:
-            fail(f"{package} is {found}, not {version}: pip install {package}=={version}")
+    for name in NEEDS:
+        package(name)
     if shutil.which("docker") is None:
         fail("docker is not installed; repodocs runs Structurizr in it")
     if rust() and shutil.which("cargo") is None:
@@ -63,26 +70,40 @@ def structurizr(*args):
 
 def includes():
     docs = (ROOT / "docs").resolve()
-    for path in sorted((ROOT / "docs").rglob("*.dsl")):
-        for m in re.finditer(r"^\s*!include\s+(\S+)", path.read_text(), re.M):
+    for path in sorted(p for p in (ROOT / "docs").rglob("*") if p.is_file() and p != ROOT / "docs" / "raci.toml"):
+        for m in re.finditer(r"^\s*!include\s+(\S+)", path.read_text(errors="replace"), re.M):
             target = (path.parent / m.group(1)).resolve()
             if "://" in m.group(1) or not target.is_relative_to(docs) or not target.exists():
                 fail(f"{path.relative_to(ROOT)} includes {m.group(1)}, which is not a file inside docs/; the export cache hashes only docs/")
 
 
 def inputs():
-    digest = hashlib.sha256(f"{VERSION}\0{IMAGE}\0".encode())
-    for path in sorted(p for p in (ROOT / "docs").rglob("*") if p.is_file() and p.name != "raci.toml"):
+    digest = hashlib.sha256(f"{VERSION}\0{IMAGE}\0".encode() + Path(__file__).resolve().read_bytes())
+    for path in sorted(p for p in (ROOT / "docs").rglob("*") if p.is_file() and p != ROOT / "docs" / "raci.toml"):
         digest.update(str(path.relative_to(ROOT)).encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def outputs():
+    digest = hashlib.sha256()
+    for path in sorted(OUT.glob("*.mmd")) + [OUT / "workspace.json"]:
+        digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
     return digest.hexdigest()
 
 
 def exported():
     try:
+        if (OUT / "outputs.sha256").read_text() != outputs():
+            return False
         ws = json.loads((OUT / "workspace.json").read_text())
-        return bool(views(ws)) and all((OUT / f"structurizr-{v['key']}.mmd").is_file() for v in views(ws))
-    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError):
+        props = ws.get("properties", {})
+        if not isinstance(ws.get("model"), dict) or int(props["structurizr.inspection.error"]) or int(props["structurizr.inspection.warning"]):
+            return False
+        mermaid = [(OUT / f"structurizr-{v['key']}.mmd").read_text() for v in views(ws)]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, UnicodeDecodeError):
         return False
+    whole = [[line for line in m.splitlines() if line.strip()] for m in mermaid]
+    return bool(whole) and all(len(m) >= 2 and m[0].lstrip().startswith(("graph", "flowchart")) for m in whole)
 
 
 def inspection(ws):
@@ -101,7 +122,11 @@ def export():
     digest = inputs()
     stamp = OUT / "inputs.sha256"
     image = subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, text=True).returncode == 0
-    if image and stamp.is_file() and stamp.read_text() == digest and exported():
+    try:
+        same = stamp.is_file() and stamp.read_text() == digest
+    except (OSError, UnicodeDecodeError):
+        same = False
+    if image and same and exported():
         return
     if OUT.exists():
         shutil.rmtree(OUT)
@@ -120,6 +145,7 @@ def export():
     r = structurizr("export", "-workspace", "docs/workspace.dsl", "-format", "mermaid", "-output", "out")
     if r.returncode != 0:
         fail(f"Structurizr export mermaid failed:\n{r.stdout}{r.stderr}")
+    (OUT / "outputs.sha256").write_text(outputs())
     if not exported():
         fail("Structurizr exported no workspace.json or a view's Mermaid")
     stamp.write_text(digest)
@@ -127,9 +153,10 @@ def export():
 
 def workspace():
     path = OUT / "workspace.json"
-    if not path.is_file():
-        fail(f"{path.relative_to(ROOT)} is missing: run repodocs.py export")
-    return json.loads(path.read_text())
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError, UnicodeDecodeError) as e:
+        fail(f"{path.relative_to(ROOT)} cannot be read ({e}): run repodocs.py export")
 
 
 def elements(ws=None):
@@ -155,7 +182,24 @@ def raci_file():
     path = ROOT / "docs" / "raci.toml"
     if not path.is_file():
         fail("docs/raci.toml is missing")
-    return tomllib.loads(path.read_text())
+    try:
+        rc = tomllib.loads(path.read_text())
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+        fail(f"docs/raci.toml is not valid TOML: {e}")
+    actors = rc.get("actors", {})
+    if not isinstance(actors, dict) or not all(isinstance(a, dict) for a in actors.values()):
+        fail("docs/raci.toml: actors must be a table of tables, one per actor")
+    activity = rc.get("activity", [])
+    if not isinstance(activity, list) or not all(isinstance(a, dict) for a in activity):
+        fail("docs/raci.toml: activity must be an array of tables ([[activity]])")
+    for a in activity:
+        if not isinstance(a.get("name"), str) or not a["name"].strip():
+            fail("docs/raci.toml: every activity needs a name")
+        for letter in "raci":
+            value = a.get(letter)
+            if not (value is None or isinstance(value, str) or (isinstance(value, list) and all(isinstance(v, str) for v in value))):
+                fail(f"docs/raci.toml: {a.get('name', 'an activity')}'s {letter} must be a name or a list of names")
+    return rc
 
 
 def cell(text):
@@ -270,13 +314,37 @@ def yaml_files(patterns):
     return sorted(p for pat in patterns for p in ROOT.rglob(pat) if not skip & set(p.relative_to(ROOT).parts))
 
 
+def load_yaml(path):
+    import yaml
+
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except (yaml.YAMLError, UnicodeDecodeError) as e:
+        fail(f"{path.relative_to(ROOT)} is not valid YAML: {e}")
+    if not isinstance(data, dict):
+        fail(f"{path.relative_to(ROOT)} must be a mapping at its top")
+    return data
+
+
+def mapping(path, data, key):
+    value = data.get(key)
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        fail(f"{path.relative_to(ROOT)}: {key} must be a mapping")
+    for name, item in value.items():
+        if not isinstance(name, str):
+            fail(f"{path.relative_to(ROOT)}: {NOUNS[key]} names must be strings, not {type(name).__name__}")
+        if not isinstance(item, dict):
+            fail(f"{path.relative_to(ROOT)}: {NOUNS[key]} {name} must be a mapping")
+    return value
+
+
 def expects_ok(value):
     return isinstance(value, list) and bool(value) and all(isinstance(e, str) and e.strip() for e in value)
 
 
 def coverage():
-    import yaml
-
     ws = workspace()
     model = elements(ws)
     fails = []
@@ -289,13 +357,15 @@ def coverage():
     packages = members()
     if packages is not None:
         crates_named = named(model, "crate", {"Component"})
+        fails += [f"{ident} carries the {prop} property but is a {el['kind']}; it belongs on a container" for ident, el in sorted(model.items()) for prop in ("ci", "compose") if prop in el.get("properties", {}) and el["kind"] != "Container"]
+        fails += [f"{ident} names a crate but is a {el['kind']}; the crate property belongs on a component" for ident, el in sorted(model.items()) if "crate" in el.get("properties", {}) and el["kind"] != "Component"]
         ours = {p["name"] for p in packages}
         fails += [f"crate {n} has no component whose crate property names it" for n in sorted(ours - set(crates_named))]
         fails += [f"{crates_named[n]} names crate {n}, which is not in the workspace" for n in sorted(set(crates_named) - ours)]
     services = named(model, "compose")
     found_services = set()
     for f in yaml_files(["compose*.yaml", "compose*.yml", "docker-compose*.yaml", "docker-compose*.yml"]):
-        for s in sorted((yaml.safe_load(f.read_text()) or {}).get("services", {})):
+        for s in sorted(mapping(f, load_yaml(f), "services")):
             found_services.add(s)
             if s not in services:
                 fails.append(f"Compose service {s} has no element whose compose property names it ({f.relative_to(ROOT)})")
@@ -303,13 +373,19 @@ def coverage():
     jobs = named(model, "ci")
     found_jobs = set()
     for f in yaml_files([".github/workflows/*.yml", ".github/workflows/*.yaml"]):
-        for j in sorted((yaml.safe_load(f.read_text()) or {}).get("jobs", {})):
+        for j in sorted(mapping(f, load_yaml(f), "jobs")):
             found_jobs.add(j)
             if j not in jobs:
                 fails.append(f"CI job {j} has no element whose ci property names it ({f.relative_to(ROOT)})")
     fails += [f"the model names CI job {j}, which no workflow has" for j in sorted(set(jobs) - found_jobs)]
     rc = raci_file()
     actors = rc.get("actors", {})
+    if not any(el["kind"] == "Person" for el in model.values()):
+        fails.append("docs/workspace.dsl has no person: say who uses and runs the repo")
+    if not rc.get("activity"):
+        fails.append("docs/raci.toml has no activity")
+    if not actors:
+        fails.append("docs/raci.toml has no actors")
     seen = set()
     for a in rc.get("activity", []):
         name = a.get("name", "an unnamed activity")
@@ -340,25 +416,78 @@ def coverage():
     return fails
 
 
-def readme():
+def read_readme():
     path = ROOT / "README.md"
-    if not path.is_file():
+    try:
+        return path.read_text().splitlines()
+    except FileNotFoundError:
         fail("README.md is missing")
-    lines = path.read_text().splitlines()
-    found = [line[3:].strip() for line in lines if line.startswith("## ")]
-    if [s for s in found if s in SECTIONS] != SECTIONS:
-        return [f"README.md lacks the sections {', '.join(SECTIONS)} in that order (found {', '.join(found)})"]
-    section = BEFORE
-    placed = []
-    verify = []
-    for line in lines:
-        if line.startswith("## "):
-            section = line[3:].strip()
-            continue
-        if section == "Verify":
-            verify.append(line)
-        placed += [(m.group(1), section) for m in re.finditer(r"\[\[\[cog\b.*?\brepodocs\.(\w+)\(\)", line) if m.group(1) in MARKERS]
+    except (OSError, UnicodeDecodeError) as e:
+        fail(f"README.md cannot be read: {e}")
+
+
+def structure():
+    from markdown_it import MarkdownIt
+
+    tokens = MarkdownIt("commonmark").enable("table").parse("\n".join(read_readme()) + "\n")
     fails = []
+    section = BEFORE
+    headings = []
+    placed = []
+    body = {}
+    tables = {}
+    content = {"paragraph_open", "bullet_list_open", "ordered_list_open", "table_open", "blockquote_open"}
+    i = 0
+    while i < len(tokens):
+        t = tokens[i]
+        if t.type == "heading_open" and t.tag == "h2":
+            section = tokens[i + 1].content.strip()
+            headings.append(section)
+            body[section] = []
+            i += 3
+            continue
+        if t.type == "html_block":
+            marker = MARKER.match(t.content.strip())
+            if marker and marker.group(1) in MARKERS:
+                placed.append((marker.group(1), section))
+            else:
+                fails += [f"README.md's {m.group(1)}() marker is inside an HTML comment" for m in re.finditer(r"\[\[\[cog\b[^\n]*?cog\.out\(repodocs\.(\w+)\(\)\)", t.content) if m.group(1) in MARKERS]
+        elif t.type in ("fence", "code_block"):
+            fails += [f"README.md's {m.group(1)}() marker is inside a code fence" for m in re.finditer(r"\[\[\[cog\b[^\n]*?cog\.out\(repodocs\.(\w+)\(\)\)", t.content) if m.group(1) in MARKERS]
+        if t.type == "table_open":
+            rows, row = [], None
+            j = i
+            while tokens[j].type != "table_close":
+                if tokens[j].type == "tr_open":
+                    row = []
+                elif tokens[j].type == "inline" and row is not None:
+                    row.append(tokens[j].content.strip())
+                elif tokens[j].type == "tr_close":
+                    rows.append(row)
+                    row = None
+                j += 1
+            tables.setdefault(section, []).append(rows)
+        if section in body and t.type in content:
+            body[section].append(t.type)
+        i += 1
+    return fails, headings, placed, body, tables
+
+
+def verify_table(tables):
+    for rows in tables:
+        if not rows or "Command" not in rows[0] or "Expected" not in rows[0]:
+            continue
+        c, e = rows[0].index("Command"), rows[0].index("Expected")
+        body = [(r[0], r[c], r[e]) for r in rows[1:] if len(r) > max(c, e) and r[c] and r[e]]
+        if body:
+            return body
+    return None
+
+
+def readme():
+    fails, headings, placed, body, tables = structure()
+    if [s for s in headings if s in SECTIONS] != SECTIONS:
+        return fails + [f"README.md lacks the sections {', '.join(SECTIONS)} in that order (found {', '.join(headings)})"]
     wanted = [m for m in MARKERS if m != "crates" or rust()]
     for marker in wanted:
         where = [s for m, s in placed if m == marker]
@@ -369,42 +498,32 @@ def readme():
         order = [m for m, s in placed if s == sect and m in expected]
         if sorted(order) == sorted(expected) and order != expected:
             fails.append(f"README.md's markers under {sect} must run {', '.join(expected)}, in that order")
-    if verify_table(verify) is None:
+    fails += [f"README.md's {name} section is empty" for name in ("Purpose", "Use it") if not body.get(name)]
+    text = "\n".join(read_readme())
+    for marker in ("diagrams", "roles", "raci"):
+        m = re.search(rf"cog\.out\(repodocs\.{marker}\(\)\) \]\]\] -->\n(.*?)<!-- \[\[\[end\]\]\] -->", text, re.S)
+        if m and not m.group(1).strip():
+            fails.append(f"README.md's {marker}() block is empty: run gen")
+    if verify_table(tables.get("Verify", [])) is None:
         fails.append("README.md's Verify section needs a table with Command and Expected columns and a row")
     return fails
 
 
-def split_row(line):
-    return [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
-
-
-def verify_table(lines):
-    rows = [line for line in lines if line.startswith("|")]
-    if len(rows) < 3 or not set(rows[1].replace("|", "").strip()) <= set("-: "):
-        return None
-    head = split_row(rows[0])
-    if "Command" not in head or "Expected" not in head:
-        return None
-    c, e = head.index("Command"), head.index("Expected")
-    body = [split_row(r) for r in rows[2:]]
-    body = [r for r in body if len(r) > max(c, e) and r[c] and r[e]]
-    return [(r[0], r[c], r[e]) for r in body] or None
-
-
 def verify():
-    lines = (ROOT / "README.md").read_text().splitlines()
-    start = next((i for i, line in enumerate(lines) if line.strip() == "## Verify"), None)
-    if start is None:
-        fail("README.md has no Verify section")
-    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
-    table = verify_table(lines[start + 1 : end])
+    if shutil.which("bash") is None:
+        fail("bash is not installed; verify runs each counted row's command with it")
+    package("markdown-it-py")
+    table = verify_table(structure()[4].get("Verify", []))
     if table is None:
         fail("README.md's Verify section needs a table with Command and Expected columns and a row")
     fails = []
     counted = 0
     for what, command, expected in table:
-        claimed = [int(n) for n in re.findall(r"`(\d+) passed`", expected)]
+        plain = expected.replace("`", "")
+        claimed = [int(n) for n in re.findall(r"(\d+)\s+(?:tests?\s+)?passed", plain)]
         if not claimed:
+            if re.search(r"\bpass(?:ed|es|ing)?\b", plain) and re.search(r"\btests?\b", plain):
+                fails.append(f"README.md's Verify row {what[:60]!r} mentions passing tests but names no count")
             continue
         counted += 1
         spans = re.findall(r"`([^`]+)`", command)
@@ -416,7 +535,7 @@ def verify():
         gave = [int(n) for n in re.findall(r"test result: \w+\. (\d+) passed", out) if int(n)]
         if r.returncode != 0:
             fails.append(f"README.md's Verify row {what[:60]!r}: the command failed (exit {r.returncode})\n{out[-2000:]}")
-        elif gave != [n for n in claimed if n]:
+        elif sorted(gave) != sorted(n for n in claimed if n):
             fails.append(f"README.md's Verify row {what[:60]!r} claims {' and '.join(f'{n} passed' for n in claimed)}; the command gave {' and '.join(f'{n} passed' for n in gave) or 'no tests'}")
     if fails:
         fail("Verify table:\n- " + "\n- ".join(fails))

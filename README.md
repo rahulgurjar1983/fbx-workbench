@@ -26,8 +26,7 @@ for this job") and is for his approval.
 ## How it works
 
 The diagrams and tables below are generated from `docs/workspace.dsl` and `docs/raci.toml`; edit
-those and run `python3 check/repodocs.py gen` (it needs Docker and `pip install cogapp==3.6.0
-PyYAML==6.0.3`; see fbx-common spec 2).
+those and run `python3 check/repodocs.py gen` (it needs Docker and `pip install cogapp==3.6.0 PyYAML==6.0.3 markdown-it-py==4.0.0`; see fbx-common spec 2).
 
 <!-- [[[cog import repodocs; cog.out(repodocs.diagrams()) ]]] -->
 ### System Context View: fbx-workbench

@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: 3.14.10
       - name: cog and PyYAML for the repo docs
-        run: pip install cogapp==3.6.0 PyYAML==6.0.3
+        run: pip install cogapp==3.6.0 PyYAML==6.0.3 markdown-it-py==4.0.0
       - name: the README is current and the model covers the repo (fbx-common spec 2)
         run: python3 check/repodocs.py check
       - name: every test count in the README's Verify table holds
