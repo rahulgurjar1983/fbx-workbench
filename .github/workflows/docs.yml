@@ -1,0 +1,25 @@
+name: docs
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: 3.14.10
+      - name: cog and PyYAML for the repo docs
+        run: pip install cogapp==3.6.0 PyYAML==6.0.3 markdown-it-py==4.0.0
+      - name: the README is current and the model covers the repo (fbx-common spec 2)
+        run: python3 check/repodocs.py check
