@@ -1,0 +1,42 @@
+[actors.owner]
+expects = ["Makes the 7-day read token for an audit run, and removes it after", "Reviews the work at each milestone"]
+
+[actors.builder]
+expects = ["Writes a spec for each request, then failing tests, then the code", "Keeps every check green, and the README current", "Keeps plans out of git, in the Claude Doc"]
+
+[actors.reviewer]
+expects = ["Reviews every push, adversarially and read-only", "Ends with READY or NOT READY"]
+
+[actors.audit]
+expects = ["Reads the old repo only at the pinned commit, read-only", "Gives the same counts on every run of the same commit"]
+
+[actors.ci]
+expects = ["Runs on every pull request", "Fails hard when a tool is missing"]
+
+[[activity]]
+name = "Run the lint audit"
+r = ["builder", "audit"]
+a = "builder"
+c = []
+i = ["owner"]
+
+[[activity]]
+name = "Grant and revoke the old repo's read token"
+r = ["owner"]
+a = "owner"
+c = ["builder"]
+i = []
+
+[[activity]]
+name = "Check a pull request"
+r = ["ci"]
+a = "builder"
+c = []
+i = ["reviewer"]
+
+[[activity]]
+name = "Review each push"
+r = ["reviewer"]
+a = "builder"
+c = []
+i = ["owner"]

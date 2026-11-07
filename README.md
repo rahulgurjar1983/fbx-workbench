@@ -1,5 +1,7 @@
 # fbx-workbench
 
+## Purpose
+
 Code that tests the fbx product repos (`fbx-exchange`, `fbx-ccxt`) from the outside: the tester
 kit's harnesses, when they are built. Nothing here ships or runs in production. K6, ccxt's own
 test suite, is product CI and lives in `fbx-ccxt`.
@@ -14,12 +16,126 @@ for this job") and is for his approval.
   makes it from the old repo at `4e8756c61`, with that commit's own toolchain and lock file,
   and keeps it as a run artifact.
 
+## Use it
+
+- **Run the lint audit:** see the Verify row below; it needs the one-off read token described
+  after the table.
+- **Add a harness:** put it in its own folder, give it a Verify row, and add it to
+  `docs/workspace.dsl` and `docs/raci.toml`; CI fails until the model names its workflow job.
+
+## How it works
+
+The diagrams and tables below are generated from `docs/workspace.dsl` and `docs/raci.toml`; edit
+those and run `python3 check/repodocs.py gen` (it needs Docker and `pip install cogapp==3.6.0
+PyYAML==6.0.3`; see fbx-common spec 2).
+
+<!-- [[[cog import repodocs; cog.out(repodocs.diagrams()) ]]] -->
+### System Context View: fbx-workbench
+
+What the workbench touches
+
+```mermaid
+graph LR
+  linkStyle default fill:#ffffff
+
+  subgraph diagram ["System Context View: fbx-workbench"]
+    style diagram fill:#ffffff,stroke:#ffffff
+
+    2["<div style='font-weight: bold'>Builder</div><div style='font-size: 70%; margin-top: 0px'>[Person]</div><div style='font-size: 80%; margin-top:10px'>Claude Code: writes the<br />specs, tests and code, and<br />runs the checks</div>"]
+    style 2 fill:#ffffff,stroke:#444444,color:#444444
+    4["<div style='font-weight: bold'>fbatchex</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>The old repo, read-only,<br />audited at commit 4e8756c61</div>"]
+    style 4 fill:#eeeeee,stroke:#a6a6a6,color:#444444
+    7["<div style='font-weight: bold'>GitHub</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>Hosts the repo, its runs and<br />their artifacts</div>"]
+    style 7 fill:#eeeeee,stroke:#a6a6a6,color:#444444
+    8["<div style='font-weight: bold'>fbx-workbench</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>Harnesses and audits that<br />test the product repos from<br />outside; nothing here ships</div>"]
+    style 8 fill:#ffffff,stroke:#444444,color:#444444
+
+    8-. "<div>Checks out, with a 7-day<br />read-only token</div><div style='font-size: 70%'>[git]</div>" .->4
+    8-. "<div>Keeps<br />clippy-diagnostics.json.gz<br />and counts.txt as an artifact</div><div style='font-size: 70%'></div>" .->7
+    2-. "<div>Starts by hand</div><div style='font-size: 70%'>[gh workflow run]</div>" .->8
+    7-. "<div>Runs on each push</div><div style='font-size: 70%'></div>" .->8
+
+  end
+```
+
+### Container View: fbx-workbench
+
+What runs here
+
+```mermaid
+graph LR
+  linkStyle default fill:#ffffff
+
+  subgraph diagram ["Container View: fbx-workbench"]
+    style diagram fill:#ffffff,stroke:#ffffff
+
+    2["<div style='font-weight: bold'>Builder</div><div style='font-size: 70%; margin-top: 0px'>[Person]</div><div style='font-size: 80%; margin-top:10px'>Claude Code: writes the<br />specs, tests and code, and<br />runs the checks</div>"]
+    style 2 fill:#ffffff,stroke:#444444,color:#444444
+    4["<div style='font-weight: bold'>fbatchex</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>The old repo, read-only,<br />audited at commit 4e8756c61</div>"]
+    style 4 fill:#eeeeee,stroke:#a6a6a6,color:#444444
+    7["<div style='font-weight: bold'>GitHub</div><div style='font-size: 70%; margin-top: 0px'>[Software System]</div><div style='font-size: 80%; margin-top:10px'>Hosts the repo, its runs and<br />their artifacts</div>"]
+    style 7 fill:#eeeeee,stroke:#a6a6a6,color:#444444
+
+    subgraph 8 ["fbx-workbench"]
+      style 8 fill:#ffffff,stroke:#444444,color:#444444
+
+      10["<div style='font-weight: bold'>Docs check</div><div style='font-size: 70%; margin-top: 0px'>[Container: GitHub Actions]</div><div style='font-size: 80%; margin-top:10px'>Checks this README on every<br />pull request</div>"]
+      style 10 fill:#ffffff,stroke:#444444,color:#444444
+      9["<div style='font-weight: bold'>Lint audit</div><div style='font-size: 70%; margin-top: 0px'>[Container: GitHub Actions, Python]</div><div style='font-size: 80%; margin-top:10px'>Runs clippy with the lint<br />patch over the old repo and<br />counts the findings</div>"]
+      style 9 fill:#ffffff,stroke:#444444,color:#444444
+    end
+
+    9-. "<div>Checks out, with a 7-day<br />read-only token</div><div style='font-size: 70%'>[git]</div>" .->4
+    9-. "<div>Keeps<br />clippy-diagnostics.json.gz<br />and counts.txt as an artifact</div><div style='font-size: 70%'></div>" .->7
+    2-. "<div>Starts by hand</div><div style='font-size: 70%'>[gh workflow run]</div>" .->9
+    7-. "<div>Runs on each push</div><div style='font-size: 70%'></div>" .->10
+
+  end
+```
+<!-- [[[end]]] -->
+
+<!-- [[[cog import repodocs; cog.out(repodocs.patterns()) ]]] -->
+### Patterns
+
+| Where | Pattern | Why |
+|---|---|---|
+| Lint audit | Reproducible audit | the run pins the old commit, uses that commit's own toolchain and lock file, and keeps its output as a run artifact, not in git |
+<!-- [[[end]]] -->
+
+## Who does what
+
+<!-- [[[cog import repodocs; cog.out(repodocs.roles()) ]]] -->
+### Roles
+
+| Who | Kind | What it is | What is expected of it |
+|---|---|---|---|
+| Owner | Person | Rahul: sets direction, approves specs, reviews each milestone | Makes the 7-day read token for an audit run, and removes it after; Reviews the work at each milestone |
+| Builder | Person | Claude Code: writes the specs, tests and code, and runs the checks | Writes a spec for each request, then failing tests, then the code; Keeps every check green, and the README current; Keeps plans out of git, in the Claude Doc |
+| Reviewer | Person | Codex or DeepSeek: reviews every push adversarially, read-only | Reviews every push, adversarially and read-only; Ends with READY or NOT READY |
+| Lint audit | Container | Runs clippy with the lint patch over the old repo and counts the findings | Reads the old repo only at the pinned commit, read-only; Gives the same counts on every run of the same commit |
+| Docs check | Container | Checks this README on every pull request | Runs on every pull request; Fails hard when a tool is missing |
+<!-- [[[end]]] -->
+
+<!-- [[[cog import repodocs; cog.out(repodocs.raci()) ]]] -->
+### RACI
+
+R does the work, A answers for it (one per activity), C is asked first, I is told after.
+
+| Activity | Responsible | Accountable | Consulted | Informed |
+|---|---|---|---|---|
+| Run the lint audit | Builder, Lint audit | Builder |  | Owner |
+| Grant and revoke the old repo's read token | Owner | Owner | Builder |  |
+| Check a pull request | Docs check | Builder |  | Reviewer |
+| Review each push | Reviewer | Builder |  | Owner |
+<!-- [[[end]]] -->
+
 ## Verify
 
 Each harness adds its row here when it lands.
 
 | What | Command | Expected |
 | --- | --- | --- |
+| This README is current, and the model and RACI cover the repo (fbx-common spec 2) | `python3 check/repodocs.py check` | last line starts `PASS`, exit 0 |
 | Rust audit numbers | `gh workflow run lint-audit -R rahulgurjar1983/fbx-workbench --ref main`, then `gh run watch <run id> -R rahulgurjar1983/fbx-workbench --exit-status` | exit 0; the run summary contains `unique (lint, file, line, column) findings: 4630`; artifact `lint-audit` holds `clippy-diagnostics.json.gz` and `counts.txt` |
 
 The job reads the private `fbatchex` repo, so it needs a read token first. Make a fine-grained

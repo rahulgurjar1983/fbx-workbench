@@ -1,0 +1,51 @@
+workspace "fbx-workbench" "Code that tests the FBX product repos from the outside" {
+    model {
+        owner = person "Owner" "Rahul: sets direction, approves specs, reviews each milestone"
+        builder = person "Builder" "Claude Code: writes the specs, tests and code, and runs the checks"
+        reviewer = person "Reviewer" "Codex or DeepSeek: reviews every push adversarially, read-only"
+
+        oldrepo = softwareSystem "fbatchex" "The old repo, read-only, audited at commit 4e8756c61" "External"
+        products = softwareSystem "FBX product repos" "fbx-exchange and fbx-ccxt, which the tester kit's harnesses will drive" "External"
+        claudedoc = softwareSystem "Claude Doc" "FBX Restart: Spec 1 and Proposal; holds the plans, the tester kit and the audit tab" "External"
+        github = softwareSystem "GitHub" "Hosts the repo, its runs and their artifacts" "External"
+
+        workbench = softwareSystem "fbx-workbench" "Harnesses and audits that test the product repos from outside; nothing here ships" {
+            audit = container "Lint audit" "Runs clippy with the lint patch over the old repo and counts the findings" "GitHub Actions, Python" {
+                properties {
+                    "ci" "audit"
+                    "patterns" "Reproducible audit: the run pins the old commit, uses that commit's own toolchain and lock file, and keeps its output as a run artifact, not in git"
+                }
+            }
+            ci = container "Docs check" "Checks this README on every pull request" "GitHub Actions" {
+                properties {
+                    "ci" "docs"
+                }
+            }
+        }
+
+        audit -> oldrepo "Checks out, with a 7-day read-only token" "git"
+        audit -> github "Keeps clippy-diagnostics.json.gz and counts.txt as an artifact"
+        builder -> audit "Starts by hand" "gh workflow run"
+        builder -> claudedoc "Writes the audit numbers into"
+        builder -> products "Will test from outside, through the tester kit"
+        owner -> claudedoc "Reads and steers"
+        reviewer -> github "Reads each push and reports findings" "read-only"
+        github -> ci "Runs on each push"
+    }
+
+    views {
+        systemContext workbench "context" "What the workbench touches" {
+            include *
+            autolayout lr
+        }
+        container workbench "containers" "What runs here" {
+            include *
+            autolayout lr
+        }
+        styles {
+            element "External" {
+                background #eeeeee
+            }
+        }
+    }
+}
