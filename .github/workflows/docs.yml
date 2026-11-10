@@ -10,16 +10,21 @@ permissions:
 
 jobs:
   docs:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    runs-on: [self-hosted, fbx-workbench]
+    timeout-minutes: 30
+    env:
+      UV_VERSION: 0.13.5
+      UV_SHA256: f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f
+      PYTHON_VERSION: 3.14.9
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           persist-credentials: false
-      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
-        with:
-          python-version: 3.14.10
-      - name: cog and PyYAML for the repo docs
-        run: pip install cogapp==3.6.0 PyYAML==6.0.3 markdown-it-py==4.0.0
+      - name: uv, Python and the repo-doc tools, pinned and hash-checked (workbench spec 2)
+        run: check/ci_tools.sh
+      - name: every job runs on the fleet with no setup or cache action (workbench spec 2)
+        run: |
+          python3 check/ci_jobs.py
+          python3 check/ci_jobs_selftest.py
       - name: the README is current and the model covers the repo (fbx-common spec 2)
         run: python3 check/repodocs.py check
