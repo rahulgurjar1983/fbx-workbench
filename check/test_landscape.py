@@ -115,6 +115,29 @@ class StatusRules(unittest.TestCase):
         s = shard_status(repo_answers(["crates/core", "crates/io"], pulls, files))
         self.assertEqual(s["spec"], "draft")
 
+    def test_a_spec_linked_on_a_branch_is_approved_once_it_is_on_main(self):
+        s = shard_status(repo_answers(["crates/core", "crates/io", "specs/1.md"]),
+                         {"fbx.spec": f"https://github.com/{REPO}/blob/spec/gone/specs/1.md"})
+        self.assertEqual(s["spec"], "approved")
+
+    def test_a_renamed_file_is_not_progress(self):
+        pulls = [{"number": 9, "head": {"ref": "mv"}}]
+        files = {9: [{"filename": "crates/core/lib.rs", "status": "renamed"}]}
+        s = shard_status(repo_answers(["specs/1.md"], pulls, files))
+        self.assertEqual(s["status"], "proposed")
+
+    def test_a_missing_page_of_pull_requests_stops_the_run(self):
+        answers = repo_answers(["specs/1.md"])
+        del answers[f"/repos/{REPO}/pulls?state=open&per_page=100&page=1"]
+        with self.assertRaisesRegex(landscape.Fatal, "404"):
+            shard_status(answers)
+
+    def test_a_missing_commit_stops_the_run(self):
+        answers = repo_answers(["specs/1.md"])
+        del answers[f"/repos/{REPO}/commits/main"]
+        with self.assertRaisesRegex(landscape.Fatal, "404"):
+            shard_status(answers)
+
     def test_a_dead_spec_link_stops_the_run(self):
         with self.assertRaisesRegex(landscape.Fatal, "dead spec link"):
             shard_status(repo_answers(["crates/core", "crates/io"]))
@@ -184,18 +207,36 @@ class Page(unittest.TestCase):
         }
         html = landscape.render(elements, rels, results, {"made": "2026-11-10T00:00:00Z", "commits": {REPO: "abc1234"}}, None)
         for e in elements:
-            self.assertIn(f'id="row-{e["id"]}"', html)
-        self.assertEqual(len(re.findall(r"-->\|", html)), len(rels))
+            self.assertIn(f'id="row-{e["key"]}"', html)
+        row = re.search(r'<tr id="row-shard\.core".*?</tr>', html, re.S).group(0)
+        for want in ("in progress", f"https://github.com/{REPO}/pull/7", "crates/core", "approved", "A: Rahul; R: Claude Code", "None", "The engine", "Reads the book"):
+            self.assertIn(want, row)
+        edges = re.findall(r'^  e(\d+) -->\|"([^"]*)"\| e(\d+)$', html, re.M)
+        self.assertEqual(sorted(edges), sorted((r["source"], r["description"], r["dest"]) for r in rels))
         self.assertIn("in progress", html)
         self.assertIn(f"https://github.com/{REPO}/pull/7", html)
         self.assertIn("A: Rahul; R: Claude Code", html)
         self.assertIn("The engine", html)
 
+    def test_a_label_cannot_break_the_diagram(self):
+        ws = workspace(rel={"id": "9", "sourceId": "1", "destinationId": "3", "description": 'Sends "a|b"\nnext', "technology": "HTTPS"})
+        elements, rels = landscape.flatten(ws), landscape.relations(ws)
+        text = landscape.mermaid(elements, rels, {})
+        line = next(l for l in text.splitlines() if l.startswith("  e1 -->"))
+        self.assertEqual(line, '  e1 -->|"Sends #quot;a#124;b#quot; next"| e3')
+
+    def test_a_system_group_is_coloured_by_its_own_status(self):
+        ws = workspace()
+        elements, rels = landscape.flatten(ws), landscape.relations(ws)
+        text = landscape.mermaid(elements, rels, {"3": {"status": "partly built"}, "4": {"status": "built"}})
+        self.assertIn("  class e3 stpartly", text)
+        self.assertIn("  class e4 stbuilt", text)
+
     def test_changes_since_the_last_run_are_listed(self):
         ws = workspace()
         elements, rels = landscape.flatten(ws), landscape.relations(ws)
         now = {"3": {"status": "built", "present": [], "missing": [], "prs": [], "spec": "approved", "commit": "abc1234"}}
-        before = {"elements": {"3": {"name": "shard", "status": "in progress"}}}
+        before = {"elements": {"shard": {"name": "shard", "status": "in progress"}}}
         moved = landscape.moved(elements, now, before)
         self.assertEqual(moved, [("shard", "in progress", "built")])
         html = landscape.render(elements, rels, now, {"made": "t", "commits": {}}, before)
@@ -206,7 +247,7 @@ class Page(unittest.TestCase):
         elements = landscape.flatten(ws)
         now = {"3": {"status": "built", "present": [], "missing": [], "prs": [], "spec": "approved", "commit": "abc1234"}}
         data = json.loads(landscape.status_json(elements, now, {"made": "t", "commits": {REPO: "abc1234"}}))
-        self.assertEqual(data["elements"]["3"], {"name": "shard", "status": "built"})
+        self.assertEqual(data["elements"]["shard"], {"name": "shard", "status": "built"})
         self.assertEqual(data["commits"], {REPO: "abc1234"})
 
 
