@@ -28,3 +28,7 @@ jobs:
           python3 check/ci_jobs_selftest.py
       - name: the README is current and the model covers the repo (fbx-common spec 2)
         run: python3 check/repodocs.py check
+      - name: the landscape's status rules and page (workbench spec 1)
+        run: python3 -m unittest discover -s check -p 'test_landscape*.py'
+      - name: the landscape model validates and every part has its properties (workbench spec 1)
+        run: python3 check/landscape.py check

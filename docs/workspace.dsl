@@ -24,6 +24,12 @@ workspace "fbx-workbench" "Code that tests the FBX product repos from the outsid
                     "patterns" "Reproducible audit: the run pins the old commit, uses that commit's own toolchain and lock file, and keeps its output as a run artifact, not in git"
                 }
             }
+            landscape = container "Landscape" "check/landscape.py: the end state of every repo in docs/landscape.dsl, each part's status measured from GitHub, rendered as one page that the fbx-landscape skill publishes" "Python" {
+                properties {
+                    "ci" "docs"
+                    "patterns" "Measured status: a part's status comes from the paths and pull requests it names on GitHub, never typed by hand"
+                }
+            }
             ci = container "Docs check" "check/repodocs.py: regenerates this README from docs/workspace.dsl and docs/raci.toml, and fails if it is stale or misses part of the repo" "GitHub Actions, Python" {
                 properties {
                     "ci" "docs"
@@ -33,6 +39,10 @@ workspace "fbx-workbench" "Code that tests the FBX product repos from the outsid
         }
 
         audit -> oldrepo "Checks out, with a 7-day read-only token" "git"
+        landscape -> github "Reads each part's paths, open pull requests and specs" "GitHub API"
+        landscape -> structurizr "Validates and exports docs/landscape.dsl with" "Docker"
+        landscape -> claudedoc "Is published as an artifact linked from" "claude.ai"
+        builder -> landscape "Refreshes with the fbx-landscape skill" "Claude Code skill"
         audit -> github "Keeps clippy-diagnostics.json.gz and counts.txt as an artifact" "actions/upload-artifact"
         builder -> audit "Starts by hand" "gh workflow run"
         builder -> claudedoc "Writes the audit numbers into" "Claude Docs"
