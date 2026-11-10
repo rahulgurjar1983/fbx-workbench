@@ -17,6 +17,7 @@ MODEL = "docs/landscape.dsl"
 OWNED_PROPS = ("fbx.repo", "fbx.paths", "fbx.spec", "fbx.owner", "fbx.reuse", "fbx.build")
 EXTERNAL_PROPS = ("fbx.reuse", "fbx.link")
 STATUSES = ("built", "partly built", "in progress", "proposed")
+PROGRESS = ("added", "modified")
 CLASS = {"built": "stbuilt", "partly built": "stpartly", "in progress": "stprogress", "proposed": "stproposed"}
 SPEC_URL = re.compile(r"^https://github\.com/([^/]+/[^/]+)/blob/(.+)$")
 
@@ -164,7 +165,9 @@ class Resolver:
         items, page = [], 1
         while True:
             status, body = self.gh.get(f"{path}&page={page}")
-            if status != 200 or not body:
+            if status != 200:
+                raise Fatal(f"GET {path}&page={page} answered {status}")
+            if not body:
                 return items
             items.extend(body)
             page += 1
@@ -177,12 +180,14 @@ class Resolver:
             self.repos[name] = None
             return None
         branch = body["default_branch"]
-        _, head = self.gh.get(f"/repos/{name}/commits/{urllib.parse.quote(branch, safe='/')}")
+        status, head = self.gh.get(f"/repos/{name}/commits/{urllib.parse.quote(branch, safe='/')}")
+        if status != 200:
+            raise Fatal(f"GET /repos/{name}/commits/{branch} answered {status}")
         pulls = []
         for pr in self._paged(f"/repos/{name}/pulls?state=open&per_page=100"):
             files = self._paged(f"/repos/{name}/pulls/{pr['number']}/files?per_page=100")
             pulls.append({"number": pr["number"], "ref": pr["head"]["ref"], "files": [(f["filename"], f["status"]) for f in files]})
-        info = {"branch": branch, "sha": (head or {}).get("sha", "")[:7], "pulls": pulls}
+        info = {"branch": branch, "sha": head["sha"][:7], "pulls": pulls}
         self.repos[name] = info
         return info
 
@@ -201,14 +206,16 @@ class Resolver:
         info = self.repo(name)
         if info is None:
             raise Fatal(f"dead spec link: {url} (no repo {name})")
-        refs = [(info["branch"], "approved")] + [(p["ref"], "draft") for p in info["pulls"]]
-        for ref, state in sorted(refs, key=lambda r: -len(r[0])):
-            if rest.startswith(ref + "/") and self.exists(name, ref, rest[len(ref) + 1:]):
-                return state
-        if rest.startswith(info["branch"] + "/"):
-            path = rest[len(info["branch"]) + 1:]
-            if any(f == path and st != "removed" for p in info["pulls"] for f, st in p["files"]):
-                return "draft"
+        refs = [info["branch"]] + [p["ref"] for p in info["pulls"]]
+        candidates = [rest[len(r) + 1:] for r in sorted(set(refs), key=len, reverse=True) if rest.startswith(r + "/")]
+        candidates += [rest.split("/", i)[-1] for i in range(1, rest.count("/") + 1) if rest.split("/", i)[-1] not in candidates]
+        for path in candidates:
+            if self.exists(name, info["branch"], path):
+                return "approved"
+        for path in candidates:
+            for pr in info["pulls"]:
+                if self.exists(name, pr["ref"], path) or any(f == path and st in PROGRESS for f, st in pr["files"]):
+                    return "draft"
         raise Fatal(f"dead spec link: {url}")
 
     def status(self, e):
@@ -220,7 +227,7 @@ class Resolver:
             present, prs, commit = [], [], None
         else:
             present = [p for p in paths if self.exists(name, info["branch"], p)]
-            prs = [pr["number"] for pr in info["pulls"] if any(st != "removed" and under(f, p) for f, st in pr["files"] for p in paths)]
+            prs = [pr["number"] for pr in info["pulls"] if any(st in PROGRESS and under(f, p) for f, st in pr["files"] for p in paths)]
             commit = info["sha"]
         missing = [p for p in paths if p not in present]
         if present and not missing:
@@ -242,21 +249,26 @@ def resolve(elements, gh):
 
 
 def status_json(elements, results, meta):
-    names = {e["id"]: e["name"] for e in elements}
+    by_id = {e["id"]: e for e in elements}
     return json.dumps({"made": meta["made"], "commits": meta["commits"],
-                       "elements": {i: {"name": names[i], "status": s["status"]} for i, s in results.items()}}, indent=2, sort_keys=True)
+                       "elements": {by_id[i]["key"]: {"name": by_id[i]["name"], "status": s["status"]} for i, s in results.items()}}, indent=2, sort_keys=True)
 
 
 def moved(elements, results, previous):
     if not previous:
         return []
-    names = {e["id"]: e["name"] for e in elements}
+    by_id = {e["id"]: e for e in elements}
     before = previous.get("elements", {})
-    return [(names[i], before[i]["status"], s["status"]) for i, s in results.items() if i in before and before[i]["status"] != s["status"]]
+    out = []
+    for i, s in results.items():
+        key = by_id[i]["key"]
+        if key in before and before[key]["status"] != s["status"]:
+            out.append((by_id[i]["name"], before[key]["status"], s["status"]))
+    return out
 
 
 def label(text):
-    return text.replace('"', "#quot;")
+    return " ".join(text.split()).replace('"', "#quot;").replace("|", "#124;")
 
 
 def klass(results, ident):
@@ -281,6 +293,7 @@ def mermaid(elements, rels, results):
         for c in kids:
             lines.append(f'    e{c["id"]}["{label(c["name"])}"]')
         lines.append("  end")
+        lines.append(f'  class e{s["id"]} {"stexternal" if s["external"] else klass(results, s["id"])}')
         for c in kids:
             lines.append(f'  class e{c["id"]} {klass(results, c["id"])}')
     for r in rels:
@@ -341,6 +354,10 @@ a { color: var(--accent); }
 .diagram .stprogress rect, .diagram .stprogress polygon { fill: var(--progress-bg) !important; stroke: var(--progress) !important; }
 .diagram .stproposed rect, .diagram .stproposed polygon { fill: var(--proposed-bg) !important; stroke: var(--proposed) !important; stroke-dasharray: 4 3; }
 .diagram .stexternal rect, .diagram .stexternal polygon, .diagram .stexternal path { fill: var(--external-bg) !important; stroke: var(--external) !important; }
+.diagram .cluster.stbuilt > rect { fill: transparent !important; stroke: var(--built) !important; }
+.diagram .cluster.stpartly > rect { fill: transparent !important; stroke: var(--partly) !important; }
+.diagram .cluster.stprogress > rect { fill: transparent !important; stroke: var(--progress) !important; }
+.diagram .cluster.stproposed > rect { fill: transparent !important; stroke: var(--proposed) !important; stroke-dasharray: 4 3; }
 .diagram .stperson rect, .diagram .stperson path { fill: var(--panel) !important; stroke: var(--muted) !important; }
 .moved li { font-family: var(--mono); font-size: .85rem; }
 .ledger { overflow-x: auto; }
@@ -412,7 +429,7 @@ def render(elements, rels, results, meta, previous):
                          f'<td><a href="{esc(x["props"]["fbx.spec"])}">{esc(s["spec"])}</a></td>'
                          f'<td>{esc(x["props"]["fbx.owner"])}</td><td>{esc(x["props"]["fbx.reuse"])}</td><td>{esc(x["props"]["fbx.build"])}</td>')
             talks = "<br>".join(esc(f) for f in flows.get(x["id"], []))
-            out.append(f'<tr id="row-{esc(x["id"])}" class="{cls}">{first}{cells}<td>{talks}</td></tr>')
+            out.append(f'<tr id="row-{esc(x["key"])}" class="{cls}">{first}{cells}<td>{talks}</td></tr>')
     out.append("</tbody></table></div></section></main>")
     return "\n".join(out)
 
@@ -460,8 +477,7 @@ def main(argv=None):
             return 0
         previous = load_previous(args.previous)
         Path(args.out).write_text(render(elements, rels, results, meta, previous))
-        if args.status_out:
-            Path(args.status_out).write_text(status_json(elements, results, meta))
+        Path(args.status_out or Path(args.out).with_name("status.json")).write_text(status_json(elements, results, meta))
         print(f"wrote {args.out}")
         for n, a, b in moved(elements, results, previous):
             print(f"moved {n}: {a} -> {b}")

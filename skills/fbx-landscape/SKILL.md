@@ -17,11 +17,11 @@ never typed by hand, `check/landscape.py` measures it from GitHub on every run.
 2. Load the token for one command only: `set -a; . ~/.config/fbx/env-host-gh.env; set +a`.
 3. Fetch the last run's status: Artifact `read` with `url` = the page above and `path` =
    `status.json`; note where it was saved.
-4. Run, with `$S` your scratchpad:
+4. Run, with `$S` your scratchpad: `mkdir -p $S/landscape`, then
    `python3 check/landscape.py render --out $S/landscape/landscape.html --status-out $S/landscape/status.json --previous <saved status.json>`.
    It prints `wrote …` and one `moved <part>: <old> -> <new>` line per part whose status changed.
-   Exit 2 with `FAIL …` means a GitHub call or the model failed: report the line and stop; never
-   publish a page from a failed run.
+   Any exit other than 0 (1: the model fails its check; 2: a GitHub call or Structurizr failed)
+   prints `FAIL …` lines: report them and stop; never publish a page from a failed run.
 5. Publish: Artifact publish with `url` = the page above, `file_path` = the HTML, and `files` =
    `{"status.json": "$S/landscape/status.json"}`.
 6. Tell the user the link and the `moved` lines (or that nothing moved), in a sentence or two.
