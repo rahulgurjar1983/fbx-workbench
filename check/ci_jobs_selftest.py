@@ -143,7 +143,7 @@ def main():
     if fails:
         sys.exit(f"{fails} failed")
     total = len(PLANTS) + len(COMPOSITE_PLANTS) + len(ELSEWHERE) + 1
-    print(f"PASS: the CI job check refuses {total} planted workflows and actions and passes two fleet trees")
+    print(f"PASS: the CI job check refuses {total} planted workflows and actions and passes three fleet trees")
 
 
 if __name__ == "__main__":

@@ -19,8 +19,13 @@ runs and PR #5 (the landscape) has no green check. Self-hosted jobs are not bill
   environment's downloads) and, for `lint-audit`, its own Cargo and rustup homes there, so it
   shares no tool with another repo's runs on the same user.
 - No step uses a `setup-*` or cache action; every action is pinned to a full commit SHA and every
-  image to a digest. `check/ci_jobs.py` holds these rules for every workflow file and local action
-  (fbx-custody's copy of fbx-exchange's check); its self-test refuses 24 planted breaches.
+  image to a digest. `check/ci_jobs.py` holds these rules for every workflow file and every local
+  action, wherever it sits: a `./` reference is resolved to its `action.yml` and checked, and one
+  with no such file is refused (fbx-custody's copy of fbx-exchange's check, extended); its
+  self-test refuses 27 planted breaches.
+- Both jobs run Python from `check/ci_tools.sh`'s environment, never the box's own. The audit's
+  Cargo target is under `RUNNER_TEMP`, which the runner empties at the start of each job, and the
+  step removes it again before it is used, so the audit always builds from scratch.
 
 ## 2. The tools
 
@@ -43,7 +48,12 @@ cleanup step.
 A pull request's code runs on the box as the runner's user, which can use Docker and is as good
 as root there; `lint-audit` also brings the old repo's read token onto the box for its run. The
 repo is private and only its collaborators open pull requests, which is trust a collaborator
-already has. The same user runs the custody drill's testnet4 node on that box (test coins only).
+already has. So, as in fbx-exchange's spec 1f, the tools a run keeps on the box (the managed
+Python under `~/.cache/fbx-workbench-ci/python`, uv's package cache, the rustup toolchain) are
+trusted: each run checks uv's tarball again and installs the packages with their hashes into a
+fresh environment, but does not rehash the Python interpreter or the toolchain. A runner user of
+its own, or a fresh runner per job, would close this. The same user runs the custody drill's
+testnet4 node on that box (test coins only).
 
 ## Build or buy
 
@@ -56,7 +66,7 @@ already has. The same user runs the custody drill's testnet4 node on that box (t
 ## Done when
 
 1. `python3 check/ci_jobs.py` passes on this repo's two workflows and `python3
-   check/ci_jobs_selftest.py` refuses its 24 planted breaches; the check failed on the hosted
+   check/ci_jobs_selftest.py` refuses its 27 planted breaches; the check failed on the hosted
    workflows before this change.
 2. This pull request's `docs` job runs on `fbx-workbench-m93p-3` and passes `python3
    check/repodocs.py check`.

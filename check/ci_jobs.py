@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FLEET = ["self-hosted", "fbx-workbench"]
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}")
+LOCAL = {"root": ROOT, "seen": set()}
 
 
 def step_problems(steps, where):
@@ -22,6 +23,7 @@ def step_problems(steps, where):
             continue
         uses = str(uses)
         if uses.startswith("./"):
+            found += local_problems(uses, where)
             continue
         if uses.startswith("docker://"):
             if not DIGEST.search(uses):
@@ -63,6 +65,21 @@ def workflow_problems(workflow, name):
     return found
 
 
+def local_problems(uses, where):
+    root = LOCAL["root"]
+    base = root / uses[2:].partition("@")[0]
+    for file in ("action.yml", "action.yaml"):
+        path = base / file
+        if path.is_file():
+            key = path.resolve()
+            if key in LOCAL["seen"]:
+                return []
+            LOCAL["seen"].add(key)
+            data, error = load(path)
+            return [error] if error else action_problems(data, str(path.relative_to(root)))
+    return [f"{where}: {uses} has no action.yml or action.yaml"]
+
+
 def action_problems(action, name):
     runs = action.get("runs") if isinstance(action, dict) else None
     if not isinstance(runs, dict):
@@ -87,6 +104,7 @@ def main():
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("files", nargs="*", type=Path)
     args = parser.parse_args()
+    LOCAL["root"] = args.root
     if args.files:
         workflows, actions = args.files, []
     else:
@@ -100,6 +118,9 @@ def main():
         data, error = load(path)
         fails += [error] if error else workflow_problems(data, path.name)
     for path in actions:
+        if path.resolve() in LOCAL["seen"]:
+            continue
+        LOCAL["seen"].add(path.resolve())
         data, error = load(path)
         fails += [error] if error else action_problems(data, str(path.relative_to(args.root)))
     for f in fails:
