@@ -10,6 +10,9 @@ expects = ["Reviews every push, adversarially and read-only", "Ends with READY o
 [actors.audit]
 expects = ["Reads the old repo only at the pinned commit, read-only", "Gives the same counts on every run of the same commit"]
 
+[actors.landscape]
+expects = ["Shows every part of the end state with its status measured from GitHub, never typed", "Stops with the failing call on any GitHub error, so an error never reads as proposed"]
+
 [actors.ci]
 expects = ["Runs on every pull request", "Fails hard when a tool is missing"]
 
@@ -37,6 +40,13 @@ i = ["reviewer"]
 [[activity]]
 name = "Review each push"
 r = ["reviewer"]
+a = "builder"
+c = []
+i = ["owner"]
+
+[[activity]]
+name = "Refresh the landscape page"
+r = ["builder", "landscape"]
 a = "builder"
 c = []
 i = ["owner"]
