@@ -109,6 +109,12 @@ class StatusRules(unittest.TestCase):
         s = shard_status(answers, {"fbx.spec": f"https://github.com/{REPO}/blob/spec/one/specs/1.md"})
         self.assertEqual(s["spec"], "draft")
 
+    def test_a_main_link_to_a_spec_only_an_open_pull_request_adds_is_a_draft(self):
+        pulls = [{"number": 4, "head": {"ref": "spec/one"}}]
+        files = {4: [{"filename": "specs/1.md", "status": "added"}]}
+        s = shard_status(repo_answers(["crates/core", "crates/io"], pulls, files))
+        self.assertEqual(s["spec"], "draft")
+
     def test_a_dead_spec_link_stops_the_run(self):
         with self.assertRaisesRegex(landscape.Fatal, "dead spec link"):
             shard_status(repo_answers(["crates/core", "crates/io"]))
@@ -156,6 +162,12 @@ class ModelCheck(unittest.TestCase):
 
     def test_a_spec_must_be_an_https_url(self):
         self.assertTrue(any("fbx.spec" in e for e in self.errors({"fbx.spec": "specs/1.md"})))
+
+    def test_implied_relationships_are_not_counted_twice(self):
+        ws = workspace()
+        ws["model"]["softwareSystems"][1]["relationships"] = [
+            {"id": "11", "sourceId": "3", "destinationId": "2", "description": "Reads the book", "technology": "HTTPS", "linkedRelationshipId": "10"}]
+        self.assertEqual([r["id"] for r in landscape.relations(ws)], ["9", "10"])
 
     def test_a_relationship_needs_what_flows_and_how(self):
         rel = {"id": "9", "sourceId": "1", "destinationId": "3", "description": "Places orders"}
