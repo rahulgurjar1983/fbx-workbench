@@ -67,6 +67,32 @@ def run_tree(workflow, composite, yaml_suffix, tmp):
     return subprocess.run([sys.executable, "-I", str(CHECK), "--root", str(root)], capture_output=True, text=True)
 
 
+def run_tree_with(workflow, actions, tmp):
+    root = Path(tmp) / "tree-with"
+    if root.exists():
+        import shutil
+        shutil.rmtree(root)
+    (root / ".github" / "workflows").mkdir(parents=True)
+    (root / ".github" / "workflows" / "ci.yml").write_text(workflow)
+    for where, text in actions.items():
+        (root / where).mkdir(parents=True)
+        (root / where / "action.yml").write_text(text)
+    return subprocess.run([sys.executable, "-I", str(CHECK), "--root", str(root)], capture_output=True, text=True)
+
+
+ELSEWHERE = {
+    "a local action outside .github/actions using setup-python": (
+        "      - uses: ./tools/x\n",
+        {"tools/x": COMPOSITE_GOOD + f"    - uses: actions/setup-python@{PIN}\n"},
+    ),
+    "a local Docker action outside .github/actions by tag": (
+        "      - uses: ./tools/x\n",
+        {"tools/x": "runs:\n  using: docker\n  image: docker://alpine:3.20\n"},
+    ),
+    "a local action that is not there": ("      - uses: ./tools/missing\n", {}),
+}
+
+
 def run(text, tmp, name):
     path = Path(tmp) / f"{name}.yml"
     path.write_text(text)
@@ -96,6 +122,15 @@ def main():
         if good_tree.returncode != 0:
             fails += 1
             print(f"FAIL a fleet tree with pinned images and a clean composite action is refused: {good_tree.stdout}{good_tree.stderr}")
+        for what, (step, actions) in ELSEWHERE.items():
+            r = run_tree_with(GOOD + step, actions, tmp)
+            if r.returncode == 0:
+                fails += 1
+                print(f"FAIL {what} is taken")
+        clean = run_tree_with(GOOD + "      - uses: ./tools/x\n", {"tools/x": COMPOSITE_GOOD}, tmp)
+        if clean.returncode != 0:
+            fails += 1
+            print(f"FAIL a clean local action outside .github/actions is refused: {clean.stdout}{clean.stderr}")
         hidden = run_tree(GOOD.replace("[self-hosted, fbx-workbench]", "ubuntu-24.04"), None, "yaml", tmp)
         if hidden.returncode == 0:
             fails += 1
@@ -107,7 +142,7 @@ def main():
                 print(f"FAIL {what} is taken")
     if fails:
         sys.exit(f"{fails} failed")
-    total = len(PLANTS) + len(COMPOSITE_PLANTS) + 1
+    total = len(PLANTS) + len(COMPOSITE_PLANTS) + len(ELSEWHERE) + 1
     print(f"PASS: the CI job check refuses {total} planted workflows and actions and passes two fleet trees")
 
 
