@@ -225,7 +225,7 @@ workspace "FBX landscape" "The end state of specs 1 to 5 and the platform plan, 
             properties {
                 "fbx.repo" "rahulgurjar1983/fbx-ccxt"
                 "fbx.paths" "fbx_ccxt/exchange.py,fbx_ccxt/maker.py"
-                "fbx.spec" "https://github.com/rahulgurjar1983/fbx-ccxt/blob/spec/ccxt-client/specs/001-ccxt-client.md"
+                "fbx.spec" "https://claude.ai/artifact/KGaRgfDHtCKabYbUpBakoF"
                 "fbx.owner" "A: Rahul; R: Claude Code; reviews: Codex"
                 "fbx.reuse" "ccxt (https://github.com/ccxt/ccxt)"
                 "fbx.build" "The exchange class's signing and errors, and a 50-line bot"
