@@ -27,7 +27,7 @@ for this job") and is for his approval.
   `~/.claude/skills/`); change it by editing `docs/landscape.dsl`.
 - **Add a harness:** put it in its own folder, give it a Verify row, and add it to
   `docs/workspace.dsl` and `docs/raci.toml`; CI fails until the model names its workflow job.
-- **CI:** every job runs on the fleet runner `fbx-workbench-m93p-3` (`[self-hosted, fbx-workbench]`)
+- **CI:** every job runs on the DL380 runner `fbx-workbench-dl380-2` (`[self-hosted, dl380]`)
   with no `setup-*` or cache action; `check/ci_tools.sh` provides uv, Python and the hash-checked
   repo-doc tools (workbench spec 2). Verify: `python3 check/ci_jobs.py && python3
   check/ci_jobs_selftest.py` gives two `PASS` lines, the second refusing 27 planted breaches.

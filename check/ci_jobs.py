@@ -9,7 +9,7 @@ except ImportError:
     sys.exit("FAIL: PyYAML is required (pip install PyYAML==6.0.3)")
 
 ROOT = Path(__file__).resolve().parent.parent
-FLEET = ["self-hosted", "fbx-workbench"]
+FLEET = ["self-hosted", "dl380"]
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}")
 LOCAL = {"root": ROOT, "seen": set()}
