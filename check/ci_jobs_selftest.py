@@ -11,16 +11,17 @@ GOOD = f"""
 on: pull_request
 jobs:
   check:
-    runs-on: [self-hosted, fbx-workbench]
+    runs-on: [self-hosted, dl380]
     steps:
       - uses: actions/checkout@{PIN}
       - run: true
 """
 
 PLANTS = {
-    "a hosted runner": GOOD.replace("[self-hosted, fbx-workbench]", "ubuntu-24.04"),
-    "the fleet without its label": GOOD.replace("[self-hosted, fbx-workbench]", "[self-hosted]"),
-    "no runs-on": GOOD.replace("    runs-on: [self-hosted, fbx-workbench]\n", ""),
+    "a hosted runner": GOOD.replace("[self-hosted, dl380]", "ubuntu-24.04"),
+    "the fleet without its label": GOOD.replace("[self-hosted, dl380]", "[self-hosted]"),
+    "no runs-on": GOOD.replace("    runs-on: [self-hosted, dl380]\n", ""),
+    "the m93p label": GOOD.replace("[self-hosted, dl380]", "[self-hosted, fbx-workbench]"),
     "setup-python": GOOD + f"      - uses: actions/setup-python@{PIN}\n",
     "setup-go": GOOD + f"      - uses: actions/setup-go@{PIN}\n",
     "actions/cache": GOOD + f"      - uses: actions/cache@{PIN}\n",
@@ -131,7 +132,7 @@ def main():
         if clean.returncode != 0:
             fails += 1
             print(f"FAIL a clean local action outside .github/actions is refused: {clean.stdout}{clean.stderr}")
-        hidden = run_tree(GOOD.replace("[self-hosted, fbx-workbench]", "ubuntu-24.04"), None, "yaml", tmp)
+        hidden = run_tree(GOOD.replace("[self-hosted, dl380]", "ubuntu-24.04"), None, "yaml", tmp)
         if hidden.returncode == 0:
             fails += 1
             print("FAIL a hosted job in a .yaml workflow is taken")

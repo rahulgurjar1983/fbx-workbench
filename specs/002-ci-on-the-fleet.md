@@ -10,10 +10,14 @@ payments have failed or your spending limit needs to be increased"), so the `doc
 runs and PR #5 (the landscape) has no green check. Self-hosted jobs are not billed. fbx-exchange
 (its spec 1f) and fbx-custody (its spec 1) moved to the fleet the same way.
 
+Since 2026-11-27 the jobs run on the HP DL380 server 2 instead, runner `fbx-workbench-dl380-2`
+(labels `self-hosted`, `Linux`, `X64`, `dl380`), so m93p-3 can be switched off. Its setup is in
+`~/claude/fbx-next/dl380-usb/RUNNERS.md`.
+
 ## 1. Where the jobs run
 
-- `docs` and `lint-audit` run on `[self-hosted, fbx-workbench]`. The runner is
-  `fbx-workbench-m93p-3` on m93p-3 (labels `self-hosted`, `Linux`, `X64`, `fbx-workbench`),
+- `docs` and `lint-audit` run on `[self-hosted, dl380]`. The runner is
+  `fbx-workbench-dl380-2` on DL380 server 2 (labels `self-hosted`, `Linux`, `X64`, `dl380`),
   registered for this repo alone, as a systemd service of its own.
 - The repo keeps its tools under `~/.cache/fbx-workbench-ci` (uv, Python, the virtual
   environment's downloads) and, for `lint-audit`, its own Cargo and rustup homes there, so it
