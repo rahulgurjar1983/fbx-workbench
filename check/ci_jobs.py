@@ -9,7 +9,7 @@ except ImportError:
     sys.exit("FAIL: PyYAML is required (pip install PyYAML==6.0.3)")
 
 ROOT = Path(__file__).resolve().parent.parent
-FLEET = ["self-hosted", "dl380"]
+HOSTED = "ubuntu-24.04"
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}")
 LOCAL = {"root": ROOT, "seen": set()}
@@ -53,8 +53,8 @@ def workflow_problems(workflow, name):
     found = []
     for job_id, job in jobs.items():
         where = f"{name} job {job_id}"
-        if job.get("runs-on") != FLEET:
-            found.append(f"{where}: runs on {job.get('runs-on')!r}, not {FLEET!r}")
+        if job.get("runs-on") != HOSTED:
+            found.append(f"{where}: runs on {job.get('runs-on')!r}, not {HOSTED!r}")
         container = job.get("container")
         if container is not None:
             found += image_problems(container.get("image") if isinstance(container, dict) else container, f"{where} container")
@@ -128,7 +128,7 @@ def main():
     if fails:
         sys.exit(f"{len(fails)} failed")
     print(
-        f"PASS: every job in {len(workflows)} workflow file(s) runs on the fleet, and no step there or in "
+        f"PASS: every job in {len(workflows)} workflow file(s) runs on a GitHub-hosted runner, and no step there or in "
         f"{len(actions)} local action(s) uses a setup or cache action or an unpinned action, and every step, service and job image is pinned"
     )
 

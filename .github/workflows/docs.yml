@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   docs:
-    runs-on: [self-hosted, dl380]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       UV_VERSION: 0.13.5
@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - name: uv, Python and the repo-doc tools, pinned and hash-checked (workbench spec 2)
         run: check/ci_tools.sh
-      - name: every job runs on the fleet with no setup or cache action (workbench spec 2)
+      - name: every job runs on a GitHub-hosted runner with no setup or cache action (workbench spec 2)
         run: |
           python3 check/ci_jobs.py
           python3 check/ci_jobs_selftest.py

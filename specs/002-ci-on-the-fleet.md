@@ -14,6 +14,12 @@ Since 2026-11-27 the jobs run on the HP DL380 server 2 instead, runner `fbx-work
 (labels `self-hosted`, `Linux`, `X64`, `dl380`), so m93p-3 can be switched off. Its setup is in
 `~/claude/fbx-next/dl380-usb/RUNNERS.md`.
 
+## 0. Update 2026-12-26: hosted runners
+
+The repo is public, so GitHub-hosted runners are free. `docs` and `lint-audit` now run on
+`ubuntu-24.04`; `check/ci_jobs.py` requires that label and refuses the fleet. Sections 1 and 2 below
+are the history of the fleet set-up; the tools, pins and hash checks in section 2 are unchanged.
+
 ## 1. Where the jobs run
 
 - `docs` and `lint-audit` run on `[self-hosted, dl380]`. The runner is

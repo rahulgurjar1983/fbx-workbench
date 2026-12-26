@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   audit:
-    runs-on: [self-hosted, dl380]
+    runs-on: ubuntu-24.04
     env:
       UV_VERSION: 0.13.5
       UV_SHA256: f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f
@@ -24,13 +24,10 @@ jobs:
           path: old
           token: ${{ secrets.FBATCHEX_READ_TOKEN }}
           persist-credentials: false
-      - name: this repo's own Rust and Cargo homes on the box (workbench spec 2)
+      - name: this run's own Cargo target (workbench spec 2)
         run: |
-          echo "CARGO_HOME=$HOME/.cache/fbx-workbench-ci/cargo" >> "$GITHUB_ENV"
-          echo "RUSTUP_HOME=$HOME/.cache/fbx-workbench-ci/rustup" >> "$GITHUB_ENV"
           rm -rf "$RUNNER_TEMP/lint-audit-target"
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/lint-audit-target" >> "$GITHUB_ENV"
-          echo "$HOME/.cache/fbx-workbench-ci/cargo/bin" >> "$GITHUB_PATH"
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: 1.96.0

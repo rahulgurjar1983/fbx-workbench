@@ -11,24 +11,24 @@ GOOD = f"""
 on: pull_request
 jobs:
   check:
-    runs-on: [self-hosted, dl380]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@{PIN}
       - run: true
 """
 
 PLANTS = {
-    "a hosted runner": GOOD.replace("[self-hosted, dl380]", "ubuntu-24.04"),
-    "the fleet without its label": GOOD.replace("[self-hosted, dl380]", "[self-hosted]"),
-    "no runs-on": GOOD.replace("    runs-on: [self-hosted, dl380]\n", ""),
-    "the m93p label": GOOD.replace("[self-hosted, dl380]", "[self-hosted, fbx-workbench]"),
+    "the DL380 fleet": GOOD.replace("ubuntu-24.04", "[self-hosted, dl380]"),
+    "self-hosted alone": GOOD.replace("ubuntu-24.04", "[self-hosted]"),
+    "no runs-on": GOOD.replace("    runs-on: ubuntu-24.04\n", ""),
+    "another hosted image": GOOD.replace("ubuntu-24.04", "ubuntu-latest"),
     "setup-python": GOOD + f"      - uses: actions/setup-python@{PIN}\n",
     "setup-go": GOOD + f"      - uses: actions/setup-go@{PIN}\n",
     "actions/cache": GOOD + f"      - uses: actions/cache@{PIN}\n",
     "actions/cache/restore": GOOD + f"      - uses: actions/cache/restore@{PIN}\n",
     "Swatinem/rust-cache": GOOD + f"      - uses: Swatinem/rust-cache@{PIN}\n",
     "an action pinned to a tag": GOOD.replace(f"@{PIN}", "@v6"),
-    "a second job on a hosted runner": GOOD + "  smoke:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n",
+    "a second job on the fleet": GOOD + "  smoke:\n    runs-on: [self-hosted, dl380]\n    steps:\n      - run: true\n",
     "no jobs": "on: pull_request\n",
     "setup-python in other case": GOOD + f"      - uses: actions/Setup-Python@{PIN}\n",
     "rust-cache in other case": GOOD + f"      - uses: swatinem/rust-cache@{PIN}\n",
@@ -106,7 +106,7 @@ def main():
         good = run(GOOD, tmp, "good")
         if good.returncode != 0:
             fails += 1
-            print(f"FAIL a fleet workflow is refused: {good.stdout}{good.stderr}")
+            print(f"FAIL a hosted workflow is refused: {good.stdout}{good.stderr}")
         for i, (what, text) in enumerate(PLANTS.items()):
             r = run(text, tmp, f"plant{i}")
             if r.returncode == 0:
@@ -122,7 +122,7 @@ def main():
         )
         if good_tree.returncode != 0:
             fails += 1
-            print(f"FAIL a fleet tree with pinned images and a clean composite action is refused: {good_tree.stdout}{good_tree.stderr}")
+            print(f"FAIL a hosted tree with pinned images and a clean composite action is refused: {good_tree.stdout}{good_tree.stderr}")
         for what, (step, actions) in ELSEWHERE.items():
             r = run_tree_with(GOOD + step, actions, tmp)
             if r.returncode == 0:
@@ -132,10 +132,10 @@ def main():
         if clean.returncode != 0:
             fails += 1
             print(f"FAIL a clean local action outside .github/actions is refused: {clean.stdout}{clean.stderr}")
-        hidden = run_tree(GOOD.replace("[self-hosted, dl380]", "ubuntu-24.04"), None, "yaml", tmp)
+        hidden = run_tree(GOOD.replace("ubuntu-24.04", "[self-hosted, dl380]"), None, "yaml", tmp)
         if hidden.returncode == 0:
             fails += 1
-            print("FAIL a hosted job in a .yaml workflow is taken")
+            print("FAIL a fleet job in a .yaml workflow is taken")
         for what, text in COMPOSITE_PLANTS.items():
             r = run_tree(GOOD, text, "yml", tmp)
             if r.returncode == 0:
@@ -144,7 +144,7 @@ def main():
     if fails:
         sys.exit(f"{fails} failed")
     total = len(PLANTS) + len(COMPOSITE_PLANTS) + len(ELSEWHERE) + 1
-    print(f"PASS: the CI job check refuses {total} planted workflows and actions and passes three fleet trees")
+    print(f"PASS: the CI job check refuses {total} planted workflows and actions and passes three hosted trees")
 
 
 if __name__ == "__main__":
