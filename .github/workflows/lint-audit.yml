@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   audit:
-    runs-on: [self-hosted, dl380]
+    runs-on: ubuntu-24.04
     env:
       UV_VERSION: 0.13.5
       UV_SHA256: f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f
